@@ -456,6 +456,19 @@ Tests were updated accordingly: developer 1283, game 239, animation 293.
 
 Tests: all suites green.
 
+## Current status (2026-12-15)
+
+- 23 refactor steps logged above; all suites green.
+- Current counts: animation 293, developer 1283, game 239, UI smoke and game
+  smoke PASS.
+- Engine-owned areas: pathfinding (`AStarGrid2D`), RNG (`RandomNumberGenerator`),
+  math (`Vector2`, `Rect2i`, `Curve2D`), animation (`AnimationLibrary`,
+  `Animation`, `Tween`), UI (`Timer`, native controls), config/IO (`JSON`,
+  `FileAccess`, `DirAccess`), drawing (`CanvasItem` + `ShaderMaterial`).
+- Remaining custom systems are listed under "Deliberately kept" with a reason.
+- The next phase is the visual redesign; its research and plan live in
+  `REDESIGN.md` on the `redesign/visual-atmosphere` branch.
+
 ## Deliberately kept (engine alternative rejected)
 
 The engine alternative exists but adopting it would lose determinism, the

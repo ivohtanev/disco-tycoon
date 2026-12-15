@@ -8,12 +8,8 @@ const STREAM_NAMES: Array[String] = [
 	"arrivals",
 	"guests",
 	"seating",
-	"service",
-	"orders",
 	"economy",
 	"dj",
-	"feedback",
-	"misc",
 ]
 
 var base_seed: int = 12345

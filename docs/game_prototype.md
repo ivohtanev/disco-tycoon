@@ -1,28 +1,24 @@
 # Playable Game Prototype
 
-This document describes the player-facing prototype built on top of the
-Developer Mode simulation core: the loop, controls, upgrade tree, unlock rules
-and the measured starting balance. Code and identifiers are in English.
-
-> **Current economy (2026-12-15):** guests are seated and every person pays
-> their own tab on a timer. Waitresses, orders and bartender preparation have
-> been removed; sections describing them are historical.
+The player-facing prototype built on the Developer Mode simulation core: the
+loop, controls, upgrade tree, unlock rules and the measured starting balance.
+Code and identifiers are in English.
 
 ## 1. What the prototype is
 
 The first playable version of **Nightclub Tycoon**: an incremental tycoon loop
-where the player opens a club, serves guests at the bar, earns cash and buys
+where the player opens a club, seats guests, collects their tabs and buys
 upgrades that feed back into the same simulation used by Developer Mode.
 
-The simulation itself is unchanged: arrivals, segments, seating, orders,
-bartenders, waitresses, DJ quality, popularity and economy all run through the
-existing managers. The game layer only decides **what the player owns** and
-writes those effects into the central `ConfigManager`.
+Guests arrive, are seated at the bar, ordinary tables or VIP booths, and every
+person pays their own share of the budget on a timer. The game layer only
+decides **what the player owns** and writes those effects into the central
+`ConfigManager`:
 
 ```text
 Player action (buy upgrade)
   -> GameProgression (level, price, unlock rules)
-  -> ConfigManager value (bartender_count, pickup_capacity, ...)
+  -> ConfigManager value (payment_interval_sec, table_capacity, ...)
   -> simulation reads it at the next decision
 ```
 
@@ -34,7 +30,7 @@ No game-only coefficients are hardcoded in the simulation.
    **QUIT**.
 2. PLAY opens an empty venue. Click anywhere inside the club to place the bar;
    the ghost outline shows the 5x2 footprint under the cursor.
-3. The club opens immediately: guests arrive, stand at the bar and order.
+3. The club opens immediately: guests arrive, take seats and start paying.
 4. Earn cash, open the shop on the right and buy upgrades.
 
 The bar is the only required object. If it cannot fit where clicked (edge of the
@@ -43,10 +39,9 @@ venue or the entrance cell) the game explains why and waits for another click.
 ## 3. Controls and HUD
 
 - **HUD:** club name, cash, popularity (`POP`), guests inside, simulated clock,
-  speed (`1x` / `2x` / `4x`), pause/resume and the menu button.
+  live FPS, speed (`1x` / `2x` / `4x`), pause/resume and the menu button.
 - **Venue:** bar, tables, VIP booths and DJ zone as neon outlines; guests as
-  coloured dots sized by wealth; waitresses as small squares; revenue popups
-  (`+$`) float above paying groups.
+  icons sized by wealth; `+$` payment popups float above paying groups.
 - **Shop:** one tab per category, rows with level, price and effect. A locked
   row shows exactly what unlocks it; an unaffordable row shows how much cash is
   missing.
@@ -54,38 +49,30 @@ venue or the entrance cell) the game explains why and waits for another click.
 
 ## 4. Upgrade tree
 
-Every upgrade is global for its category (all waitresses share one level, all
-tables share one capacity). Prices grow per level with the catalog growth
-factor.
+Every upgrade is global for its category (all tables share one capacity). Prices
+grow per level with the catalog growth factor.
 
 ### Bar
 
 | Upgrade | Effect per level | Max | Base cost |
 |---|---|---:|---:|
-| Bartenders | +1 bartender (parallel preparation) | 4 | $80 |
-| Shaker Speed | +1 bar speed level (10% faster prep) | 8 | $60 |
 | Bar Space | +4 standing spots at the bar | 5 | $100 |
 
 ### Menu
 
 | Upgrade | Effect per level | Max | Base cost |
 |---|---|---:|---:|
-| Alcohol Menu | +5% order value | 5 | $150 |
-| Food Menu | +1 menu level (richer guests, higher value) | 5 | $200 |
-| Cocktails | +3% repeat order chance | 5 | $150 |
+| Alcohol Menu | +5% payment value | 5 | $150 |
+| Food Menu | +1 menu level (venue quality) | 5 | $200 |
+| Cocktails | -3% payment randomness | 5 | $150 |
 
 ### Service (unlocked by the first ordinary table)
 
 | Upgrade | Effect per level | Max | Base cost |
 |---|---|---:|---:|
-| Hire Waitress | +1 waitress | 4 | $250 |
-| Order Pickup | +1 pickup capacity | 4 | $300 |
-| Order Delivery | +1 delivery capacity | 4 | $300 |
-| Service Experience | +1 experience level (Level 2 chaining) | 4 | $450 |
-| Staff Speed | +25% waitress movement speed | 5 | $200 |
-
-Buying the first table also hires the first waitress for free, so a table is
-never a useless purchase.
+| Faster Payments | -0.5 s payment interval | 8 | $250 |
+| Bigger Tips | +10% payment value | 6 | $300 |
+| Regulars | -5% payment randomness | 5 | $200 |
 
 ### Tables and VIP
 
@@ -134,53 +121,53 @@ config, then the player's upgrades modify it:
 |---|---:|---|
 | Starting cash | $25 | First upgrade within a few minutes |
 | Venue | 26 x 16 cells | Intimate club, objects read clearly |
-| Bartenders | 1 | First upgrade doubles throughput |
-| Bar prep time | 12 s | Snappier opening than the developer default |
-| Order spend fraction | 40% | Early orders are worth more |
-| Bar speed per level | 10% | Each speed level is noticeable |
+| Payment interval | 5 s | Frequent enough to feel alive |
+| Payment randomness | 25% | Visible variation without chaos |
+| Payment multiplier | 1.0x | Baseline before upgrades |
 | Table seats | 3 | Room to grow to 6 |
 | VIP seats | 6 | Room to grow to 14 |
-| Waitresses | 0 | Unlocked with the first table |
 | Table price | $60 | First unlock is reachable early |
 | DJ booth | $400 | Mid-game category unlock |
 
 ## 7. Measured progression
 
 `tests/balance_probe.gd` runs the progression headless with a greedy strategy
-and prints cash, revenue, popularity and guest counts every five minutes.
+and prints cash, revenue, popularity, guests and purchases every five minutes.
 With seed 12345 and the strategy in the probe, one simulated hour gives:
 
 ```text
-t= 5 min  cash=43.76  revenue=18.76   pop=9.6  guests=10  purchases=0
-t=15 min  cash=38.18  revenue=213.18  pop=10.0 guests=11  purchases=3
-t=30 min  cash=3.96   revenue=379.96  pop=11.0 guests=13  purchases=5
-t=45 min  cash=32.62  revenue=822.22  pop=12.2 guests=17  purchases=8
-t=60 min  cash=3.49   revenue=1273.09 pop=14.3 guests=24  purchases=11
+t= 5 min  cash=   71.45  revenue=  202.45  pop= 10.2  guests=15  purchases=2
+t=15 min  cash=  129.08  revenue=  993.68  pop= 11.5  guests=14  purchases=7
+t=30 min  cash=    7.31  revenue= 2707.67  pop= 13.7  guests=21  purchases=15
+t=45 min  cash=  276.31  revenue= 4539.89  pop= 16.8  guests=25  purchases=20
+t=60 min  cash=   17.55  revenue= 7096.13  pop= 21.0  guests=24  purchases=28
 ```
 
-The curve is intentional: the first upgrade arrives after a few minutes, the
-table and DJ follow, and both revenue and popularity compound. Popularity is
-stable instead of collapsing, so the club does not enter a death spiral in the
-opening hour.
+The curve is intentional: the first upgrades arrive early, tables and VIP
+booths expand capacity, payment upgrades accelerate income and popularity
+compounds. Cash stays low because the probe spends it immediately.
 
 ## 8. Concept questions the prototype settles
 
 - Wealth mix and visit chance react to popularity, while stay duration does
-  not; the prototype keeps that separation intact through upgrades.
-- Bar throughput (bartenders x speed) is the early bottleneck; tables add
-  service but not preparation capacity, so the shop order matters.
+  not; upgrades keep that separation intact.
+- Payment interval and payment value are the early income bottleneck; capacity
+  upgrades decide how many people can pay at once, so the shop order matters.
 - The shared-table chance (55%) stays inside the 40-70% tuning band.
-- Capacity upgrades are separate from throughput upgrades on purpose: more
-  seats do not speed up the bar.
+- Capacity upgrades are separate from payment upgrades on purpose: more seats
+  do not make each tab pay faster.
 
 ## 9. Tests
 
 ```bash
-# Developer Mode acceptance suite (25 groups, 1504 checks)
+# Developer Mode acceptance suite (21 groups, 1283 checks)
 godot --headless --path . --script res://tests/run_tests.gd
 
-# Game progression suite (13 groups, 279 checks)
+# Game progression suite (13 groups, 239 checks)
 godot --headless --path . --script res://tests/run_game_tests.gd
+
+# Animation and seating geometry suite (293 checks)
+godot --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test
 godot --headless --path . --script res://tests/ui_smoke.gd

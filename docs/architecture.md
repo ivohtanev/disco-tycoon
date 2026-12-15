@@ -1,14 +1,12 @@
 # Architecture
 
-This document describes the Developer Mode prototype's runtime structure,
-simulation algorithms and data flow. Code and identifiers are in English; the
-project deliberately keeps simulation logic out of scenes and UI scripts.
+Current runtime structure of the Nightclub Tycoon prototype: simulation
+algorithms, data flow and the boundaries between simulation, rendering and UI.
+Code and identifiers are in English; simulation logic stays out of scenes and UI
+scripts.
 
-> **Current economy (2026-12-15):** the waitress/order pipeline has been
-> removed. Seated people pay independently on a configurable interval
-> (`payment_interval_sec`), driven by `EconomyManager`. Sections below that
-> describe orders, waitresses or bartenders are historical and no longer match
-> the code.
+Engine: **Godot 4.8** (`Godot_v4.8-stable_linux.x86_64`), GL Compatibility
+renderer.
 
 ## 1. High-level structure
 
@@ -19,7 +17,7 @@ MainMenuController (Control)
 
 GameModeController (Control)
 ├── ConfigManager (RefCounted)
-├── LayoutManager (RefCounted) ── VenueGrid ── PathfindingService
+├── LayoutManager (RefCounted) ── VenueGrid ── PathfindingService (AStarGrid2D)
 ├── SimulationController (RefCounted)
 │   └── same managers as Developer Mode
 ├── GameProgression (RefCounted)
@@ -38,9 +36,6 @@ DeveloperModeController (Control)
 │   ├── ArrivalManager
 │   ├── SeatingManager
 │   ├── GuestBehaviorManager
-│   ├── OrderManager
-│   ├── BarManager
-│   ├── WaitressManager ── ServicePriorityCalculator
 │   ├── PopularityManager
 │   ├── EconomyManager
 │   ├── DJManager
@@ -51,76 +46,76 @@ DeveloperModeController (Control)
 ```
 
 - **ConfigManager** is the single source of balance values and guest segments.
-  It validates/coerces values against `ConfigSchema`, emits live change signals,
-  and persists profiles and layout snapshots.
-- **Simulation managers** are `RefCounted` classes that read config through
-  `ConfigManager` and mutate `SimulationState`. They do not touch UI nodes.
+  It validates/coerces values against `ConfigSchema`, emits live change signals
+  and persists profiles plus layout snapshots.
+- **Simulation managers** are `RefCounted` classes. They read config through
+  `ConfigManager` and mutate `SimulationState`; they never touch UI nodes.
 - **UI scripts** render state, generate controls from the schema and forward
-  actions. `DeveloperModeController` only wires them together.
+  actions. The mode controllers only wire them together.
 - **Scenes** provide containers; most control trees are built in code so the
-  schema remains the single source of truth for settings.
+  schema stays the single source of truth for settings.
 
 ## 2. Tick pipeline
 
 `SimulationClock` runs a fixed-step simulation (`sim_tick`, default 0.25 s)
-decoupled from the frame rate. `DeveloperModeController._process` calls
+decoupled from frame rate. The mode controller calls
 `SimulationController.advance(real_delta)`, which executes zero or more ticks
-according to `sim_speed`. Pause, single-step and reset are explicit commands.
+according to `sim_speed` (0.25x-8x), capped at 240 ticks per advance to avoid a
+spiral of death. Pause, single-step and reset are explicit commands.
+`progress_alpha()` exposes the partial tick for render interpolation.
 
 Order inside one tick (`SimulationController._on_tick`):
 
-1. `arrival_manager.tick` — possible guest groups, visit decision, door gates,
-   and a short walk-in path.
-2. `seating_manager.process_pending_groups` — seat groups that finished walking in.
-3. `guest_behavior.tick` — walking, waiting, ordering, staying, leaving.
-4. `seating_manager.process_waiting_groups` — periodic retry for waiting groups.
-5. `bar_manager.tick` — bartender slots, preparation and direct bar pickups.
-6. `waitress_manager.tick` — sync waitresses, task selection and service flow.
-7. `dj_manager.tick` — soundtrack rotation.
-8. markers tick, telemetry snapshot update.
+1. `state.tick_markers` - age feedback markers first.
+2. `arrival_manager.tick` - potential groups, visit decision, door gates and a
+   short walk-in path.
+3. `seating_manager.process_pending_groups` - seat groups that finished walking in.
+4. `guest_behavior.tick` - walking, waiting, staying and leaving.
+5. `seating_manager.process_waiting_groups` - periodic retry for waiting groups.
+6. `economy_manager.tick` - per-person payments for seated guests.
+7. `dj_manager.tick` - soundtrack rotation.
+8. `telemetry.update` - throttled statistics snapshot.
 
-This order guarantees that orders created during a tick can be picked up by the
-bar and waitress systems in the same tick without duplicate processing.
+`tick_processed` is emitted at the end for renderers and UI.
 
 ## 3. Configuration and live tuning
 
-`ConfigSchema.gd` defines 114 parameters in 13 categories:
+`ConfigSchema.gd` defines **82 parameters in 10 categories**:
 
-`simulation`, `popularity`, `segments`, `groups`, `stay`, `seating`,
-`priority`, `bar`, `waitresses`, `dj`, `economy`, `navigation`, `debug`.
+`simulation`, `popularity`, `segments`, `groups`, `stay`, `seating`, `dj`,
+`economy`, `navigation`, `debug`.
 
 Each parameter carries an ID, category, display name, description, type
 (`float`/`int`/`bool`/`enum`), default, min, max, step, unit and a scope hint
-(`instant`, `new_group`, `reset`). The settings panel generates a slider,
-spin box, checkbox or enum control from that metadata, shows the control range
-and emits the new value through `ConfigManager.set_value`.
+(`instant`, `new_group`, `reset`). `SettingsPanel` generates a slider, spin box,
+checkbox or enum control from that metadata and writes through
+`ConfigManager.set_value`.
 
-Live effects are handled in `SimulationController._on_config_value_changed`:
+Live effects handled by `SimulationController._on_config_value_changed`:
 
-- `sim_tick` and `sim_speed` update the clock immediately.
-- `popularity` is applied as a developer override.
-- capacities rebuild object capacity in the current layout.
-- venue size/grid changes rebuild navigation only when no guests are inside;
-  otherwise the change is deferred and logged.
-- waitress count re-syncs the active staff.
-- DJ and menu parameters refresh music quality modifiers.
+- `sim_tick` and `sim_speed` update the clock immediately;
+- `popularity` is applied as a developer override;
+- bar/table/VIP capacities refresh the current layout;
+- venue size, grid size, diagonal mode and clearance rebuild navigation only
+  when no guests are inside, otherwise the change is deferred and logged;
+- DJ and menu parameters refresh music quality;
 - `random_seed` is stored and takes effect on Reset (the UI states this).
 
-Other managers read config values at decision time, so most sliders apply on
-the next relevant decision without a restart. `new_group`/`reset` scope hints
-describe when a value naturally takes effect.
+Payment parameters are read at payment time, so interval/value/randomness
+changes apply without a restart.
 
 ## 4. Randomness and repeatability
 
-`SimulationRng` owns named streams (`arrivals`, `guests`, `seating`, `service`,
-`orders`, `economy`, `dj`, `feedback`, `misc`). Each stream is seeded from
-`hash("<base_seed>:<stream>")`, so changing one subsystem's consumption does not
-perturb unrelated decisions. Every stochastic decision goes through a stream.
+`SimulationRng` owns named streams: `arrivals`, `guests`, `seating`, `economy`,
+`dj`. Each stream is a `RandomNumberGenerator` seeded from
+`hash("<base_seed>:<stream>")`, so one subsystem's consumption does not perturb
+another. Global engine RNG helpers (`randf()`, `Array.pick_random()`, `shuffle()`)
+are not used inside the simulation.
 
 `SimulationController.reset()` pauses the clock, resets time and counters,
-re-seeds all streams from `random_seed`, resets the managers, and rebuilds
-navigation. Repeating the same seed, config and action sequence reproduces the
-same counters and revenue; the acceptance suite verifies this.
+re-seeds all streams from `random_seed`, resets managers and rebuilds navigation.
+The same seed, config and action sequence reproduce the same counters and
+revenue (verified by the acceptance suite).
 
 ## 5. Guest flow
 
@@ -129,28 +124,27 @@ same counters and revenue; the acceptance suite verifies this.
 `ArrivalManager` uses a Poisson-like inter-arrival time:
 
 ```text
-λ = base_arrival_attempt_rate / 60
-interval = -ln(1 - U) / λ
+lambda = base_arrival_attempt_rate / 60
+interval = -ln(1 - U) / lambda
 ```
 
 Each attempt increments potential groups, then computes a visit chance from
-`base_visit_probability_pct`, a popularity factor and a music-quality bonus.
-Popularity influence uses:
+`base_visit_probability_pct`, a popularity factor and a music-quality bonus:
 
 ```text
 popularity_factor = pow(0.2 + 1.6 * popularity_norm, popularity_impact_visit)
+chance = base_probability * popularity_factor * music_bonus
+chance = chance * (1 + arrival_randomness * (2U - 1))
 ```
 
-A failed visit roll is counted before entry and produces no group. Accepted
-attempts optionally force the special/VIP segment, then apply the hard
-capacity gates (`max_active_groups`, `max_active_persons`). Before joining the
-simulation state, an accepted group receives a short entry path of
-`entry_walk_cells` cells toward the bar. It only looks for seating after that
-path completes, so a full venue visibly lets guests walk in, look around and
-leave again. On the first tick of a run with a positive arrival rate, one
-guaranteed solo guest enters before the Poisson attempts, so the venue never
-opens empty and the player does not wait on arrival RNG. Special guests can
-still refuse to enter based on venue quality:
+A failed roll is counted before entry and produces no group. Accepted attempts
+optionally force the special/VIP segment, then apply the hard capacity gates
+(`max_active_groups`, `max_active_persons`). An accepted group receives a short
+entry path of `entry_walk_cells` toward the bar and only looks for seating after
+it completes, so a full venue visibly walks in, looks around and leaves. On the
+first tick of a run with a positive arrival rate one guaranteed solo guest
+enters before the Poisson attempts. Special guests can refuse entry based on
+venue quality:
 
 ```text
 quality = 0.4 * popularity_norm + 0.4 * music_quality + 0.2 * menu_level_norm
@@ -159,47 +153,43 @@ refusal = special_guest_refusal_chance_pct * (1 - quality)
 
 ### 5.2 Segments, budgets and attributes
 
-Guest segments are a data array in config. Each segment defines budget mean,
-low/high-popularity weights, stay and patience ranges, bar/table/VIP
-preferences and a `special` flag. The generator:
+Guest segments are a data array in config: budget mean, low/high-popularity
+weights, stay and patience ranges, bar/table/VIP preferences and a `special`
+flag. `GuestGenerator`:
 
-- interpolates each segment weight between low and high popularity, compressed
-  by `popularity_impact_wealth_mix_pct`, then picks a segment by weighted random;
-- rolls group size from normalized configured probabilities;
-- rolls budget within `budget_variation_pct`;
-- rolls patience inside the segment range with `waiting_time_randomness_pct`;
-- rolls stay inside the segment range with `stay_randomness_pct`, applies the
-  music-quality stay multiplier and the segment's `stay_multiplier` (0.4 for
-  the poorest segment, 0.7 for the next one, 1.0 for richer guests).
+- interpolates segment weights between low and high popularity (compressed by
+  `popularity_impact_wealth_mix_pct`) and picks a segment by weighted random;
+- rolls group size from configured probabilities;
+- rolls per-person budget within `budget_variation_pct`;
+- rolls patience with `waiting_time_randomness_pct`;
+- rolls stay with `stay_randomness_pct`, the music-quality stay multiplier and
+  the segment's `stay_multiplier`.
 
-Popularity never modifies an existing group's stay duration. The acceptance
-suite asserts isolation explicitly.
+Popularity never changes an existing group's stay duration.
 
 ### 5.3 Guest state machine
 
 `GuestBehaviorManager` handles:
 
-- `WALKING_IN` → walks the short entry path, then hands over to the seating
-  manager;
-- `WALKING_TO_SEAT` → the group anchor walks the A* path to the object's
-  access point while every member walks its own A* path to its own assigned
-  slot; the group settles only when all members have arrived;
-- `WAITING_FOR_SEAT` → patience drains, satisfaction falls, retries every 3 s,
-  then probabilistically leaves after the patience threshold;
-- `SEATED` / `STANDING_AT_BAR` → stay countdown, repeat order timing, budget
-  checks and satisfaction threshold;
-- `LEAVING` → the anchor routes to the entrance while members leave for their
-  own nearby entrance cells, then the group finalizes departure.
+- `WALKING_IN` - follows the entry path, then hands over to seating;
+- `WALKING_TO_SEAT` - the group anchor follows the A* path to the object's
+  access point while every member walks its own path to its own slot; the group
+  settles only when all members arrive;
+- `WAITING_FOR_SEAT` - patience drains, satisfaction falls, retries every 3 s
+  and may leave after the patience threshold;
+- `SEATED` / `STANDING_AT_BAR` - stay countdown, payments handled by
+  `EconomyManager`, departure at the end;
+- `LEAVING` - anchor routes to the entrance, members leave for nearby entrance
+  cells, then the group finalizes departure.
 
-Members are real entities (`GuestMember`): each one has its own people type,
-position, path and seat slot. A group shares budget, patience and decisions,
-but its people are pathfound and drawn individually. Start delays and a small
-separation rule keep icons from stacking while they walk.
+`GuestMember` entities have their own people type, position, path, seat slot,
+budget, payment timer and paid total. The group shares patience and decisions,
+but people are pathfound, seated and paid individually. Start delays plus a
+small separation rule keep icons from stacking while walking.
 
-On departure the group is removed from state and telemetry; happy/unhappy
-counters and popularity feedback are applied. If no exit path exists, the guest
-is removed immediately, the blocked-path counter increments, and the simulation
-never stalls.
+On departure the group is removed from state; happy/unhappy counters and
+popularity feedback are applied. If no exit path exists the guest is removed
+immediately, a blocked-path counter increments and the simulation never stalls.
 
 ## 6. Seating
 
@@ -215,289 +205,210 @@ deterministic =
 ```
 
 Weights come from `wealth_influence_pct`, `group_size_influence_pct`,
-`music_quality_influence_pct` and `distance_influence_pct` and are normalized.
-Partially occupied tables receive a separate sharing penalty factor from
-`prefer_separate_table_pct`. A configured noise multiplier
-(`seating_randomness_pct`) is applied and the winner is chosen by weighted
+`music_quality_influence_pct` and `distance_influence_pct`, normalized. Shared
+tables get a penalty from `prefer_separate_table_pct`. Seating randomness is a
+noise multiplier (`seating_randomness_pct`) and the winner is chosen by weighted
 random, so the nearest table does not automatically win.
 
-Shared-table willingness is rolled once per seating attempt when a partially
-occupied table is a candidate. Capacity is always checked before assignment and
-is never exceeded. If no option remains, a separate weighted decision chooses
-between waiting and leaving (`stay_at_bar_when_no_preferred_pct`,
-`leave_when_no_acceptable_pct`). A venue with no ordinary table and no VIP booth
-has no future seat capacity: full-bar arrivals are forced to leave instead of
-waiting forever. VIP refusal is probabilistic and depends on VIP preference,
-wealth and `refuse_vip_if_low_preference_pct`.
+Shared-table willingness is rolled once per attempt. If no option remains, a
+weighted decision chooses between waiting and leaving
+(`stay_at_bar_when_no_preferred_pct`, `leave_when_no_acceptable_pct`). A venue
+with no tables/VIP forces full-bar arrivals to leave instead of waiting forever.
+VIP refusal depends on VIP preference, wealth and
+`refuse_vip_if_low_preference_pct`.
 
-Bar seating works differently: each group reserves its own free access point on
-the bar ring (`GuestGroup.seat_access_point`). Access points are spread around
-the whole bar (farthest from the spots already taken, then shortest walk), so
-groups do not pile up on the entrance side. Every person then receives an
-individual bar slot from `SeatingGeometry.bar_slot_positions`
-(`GuestGroup.bar_slot_indices`), evenly spaced around the bar perimeter. Both
-the access point and the slots stay reserved until the group leaves the venue.
+Bar seating: each group reserves a free access point on the bar ring, spread
+away from already used spots, then every person receives an individual slot
+around the bar perimeter. Access points and slots stay reserved until the group
+leaves.
 
 Tables use the same per-person model. `SeatingGeometry.table_slot_positions`
-distributes slots around the table by equal arc length on an ellipse, so
-neighbours are evenly spaced even on wide VIP booths. A group's slot indices
-(`GuestGroup.table_slot_indices`) are allocated once and never reshuffled when
-another group joins the same shared table. Slot reservations are kept while a
-group is leaving, so a new group cannot take a spot a leaver still occupies.
+distributes slots by equal arc length on an ellipse (a cached `Curve2D` owns the
+arc-length parameterization), so neighbours are evenly spaced even on wide VIP
+booths. Slot indices are allocated once per group and never reshuffled when
+another group joins a shared table.
 
-## 7. Orders, bar and economy
+## 7. Economy and payments
 
-- Table orders are created as `REQUESTED`; direct bar orders as `QUEUED` and are
-  enqueued immediately.
-- `OrderManager` owns creation, delivery marking and cancellation. Each group
-  tracks its active orders.
-- `BarManager` exposes `bartender_count * parallel_slots_per_bartender` slots.
-  Each preparation duration is `base_preparation_time_sec * noise * speed_factor`,
-  where bar speed upgrades reduce the factor.
-- Direct bar orders are paid after `bar_pickup_delay_sec`; table orders are paid
-  only when the waitress delivers them. EconomyManager guards against paying an
-  order twice.
-- Order value is derived from the guest's per-person budget, spend fraction,
-  order multiplier, menu bonus and revenue randomness. Payment is capped by the
-  group's remaining budget, adds satisfaction and books revenue once.
+`EconomyManager` owns all venue income. There are no orders, bartenders or
+waitresses.
 
-## 8. Waitress service
-
-`WaitressManager` maintains a per-waitress state machine:
-
-`IDLE/SELECT_TASK → WALK_TO_TABLE → TAKE_ORDER → WALK_TO_BAR →
-REGISTER_ORDER → WAIT_FOR_READY → PICKUP_BATCH → DELIVER_BATCH`
-
-Additional states cover returning home, blocked retries and batch delivery to
-multiple tables.
-
-- Service is unlocked by the **bar**. Waitresses spawn on distinct staff spots
-  on the second ring around the bar and idle there; tables are not required to
-  activate the service. Removing the bar deactivates the service.
-- After a delivery batch the waitress walks back to her own staff spot (the home
-  anchor). The bar is also where she registers orders and picks up ready
-  batches. Staff spots are real walk targets, so returning never teleports her.
-- `pickup_capacity` limits how many table orders are collected per trip;
-  `delivery_capacity` limits how many picked-up orders can be carried. They are
-  independent.
-- Task selection scores every candidate through `ServicePriorityCalculator`:
+- When members are created, the group budget is split equally per person
+  (`GuestMember.remaining_budget`).
+- On seating, every member gets a staggered payment timer:
+  `payment_interval_sec * hash01(group_id, member_index)`, so a full venue does
+  not pay on the same frame.
+- Every tick, seated members (`SEATED` or `STANDING_AT_BAR`) advance their
+  timers. On expiry:
 
   ```text
-  deterministic = w_wealth * wealth
-                + w_waiting * normalized_wait_compensation
-                + w_distance * (1 - path_length / max_distance)
-                + w_task * readiness
-  final = lerp(deterministic, random, priority_randomness_influence)
-        + task_jitter
+  payments_left = max(1, ceil(group.stay_remaining / interval))
+  amount = member.remaining_budget / payments_left
+         * (1 + randomness * (2U - 1))
+         * payment_value_multiplier
+  amount = clamp(amount, 0, member.remaining_budget)
   ```
 
-  Wealth raises priority, waiting time compensates, distance lowers it, and
-  readiness distinguishes ready deliveries from new order requests. Poor guests
-  get a configurable waiting bonus. The final score also receives jitter from
-  `service_task_randomness_pct`. Candidate scores are logged and exposed in the
-  inspector.
-- Level 1 delivers its registered batch, returns to the bar and waits before
-  choosing the next task. If registered orders are still preparing, she returns
-  to the bar for them.
-- Level 2 and `enable_level2_post_delivery_collection` make her select the next
-  task immediately after reaching the bar. She still returns to the bar after
-  every delivery.
-- Blocked tasks are retried after `path_recalc_interval_sec`; blocked counters
-  and reasons are logged.
+  The budget is spread over the payments the guest can still make, so richer
+  guests (larger budgets) pay more per interval for longer and the venue budget
+  fills gradually; poorer guests pay less and run out sooner.
+- Payments update member and group paid totals, call `SimulationState.record_revenue`,
+  increment `Metrics.PAYMENTS_MADE` / `PAYMENT_VALUE_SUM` and are aggregated per
+  group per tick into one `payment_made(group_id, position, amount)` signal for
+  the popup layer.
+- `payment_interval_sec` is configuration, not a hardcoded five seconds, and is
+  reduced by the `service_interval` upgrade. `service_value` and menu upgrades
+  raise the multiplier; `service_regulars` and cocktails lower randomness.
+- `SimulationState.revenue_events` is trimmed to a two-minute window because
+  only the revenue-per-minute display queries it.
 
-## 9. Progression slice
+## 8. Navigation and layout
 
-`ProgressionManager` implements the first playable slice. A new run clears the
-layout, restores the default entrance and places a single **bar in the middle**
-of the venue. The controller then resets the simulation, which spawns the
-waitress at that bar.
+`LayoutManager` owns placed objects, the entrance, capacities and layout
+snapshot serialization. Footprints are type-specific defaults (bar 5x2, table
+2x2, VIP 3x2, DJ 2x2) and can be resized in the editor. Placement validates
+venue bounds, overlap and required free access cells using `Rect2i`; only one
+bar and one DJ zone are allowed. Object lookup uses id and cell indexes rebuilt
+on every layout change.
 
-The Upgrades tab shows the progression catalog from the same manager:
+`VenueGrid` tracks blocked cells and computes access points around each object.
+`PathfindingService` wraps Godot's `AStarGrid2D`, supports optional diagonal
+movement and obstacle clearance, and returns `{path, length, reachable}`.
+Objects are never valid destinations; entities route to access points.
 
-- ordinary tables (cap `max_ordinary_tables`, base price `upgrade_table_cost`);
-- VIP booths (cap `max_vip_booths`, base price `upgrade_vip_cost`);
-- the DJ booth (single purchase, `upgrade_dj_cost`, also sets `dj_purchased`).
+The grid is rebuilt when the layout changes or the simulation resets. While
+guests are inside, venue-size changes are deferred and logged so existing paths
+stay valid.
 
-Prices are `base cost * base_upgrade_cost_multiplier * growth ^ owned`, where
-growth is `upgrade_cost_growth`. A purchase is only allowed when the player has
-enough cash, the upgrade is below its cap, and a static slot is free. Ownership
-is derived from the layout object counts, so manual Developer Mode edits and
-profile loads remain consistent.
+## 9. Progression
 
-Table, VIP and DJ slots are fixed design positions derived from the venue size;
-the player never places furniture manually. Purchases during a run rebuild
-navigation immediately and are logged by `DecisionLogger`. **New Run** clears
-the purchases and restores the centered bar; **Reset** keeps the current layout
-and upgrades while resetting cash, time and agents.
+`ProgressionManager` is the Developer Mode furniture slice. A new run clears the
+layout, restores the entrance and places one centered bar. The Upgrades tab
+offers ordinary tables, VIP booths and the DJ booth at fixed design slots.
+Prices are `base * multiplier * growth ^ owned`. Ownership is derived from
+layout object counts, so manual edits and profile loads stay consistent.
 
-### 9.1 Game mode: UpgradeCatalog and GameProgression
+`UpgradeCatalog` + `GameProgression` are the player-facing layer:
 
-The player-facing mode keeps the same simulation but replaces the developer
-furniture slice with a full progression layer:
-
-- `UpgradeCatalog` is pure static data: seven categories, every upgrade's name,
-  description, effect text, maximum level, base cost, growth factor and unlock
-  requirement. It contains no state.
-- `GameProgression` owns the bought levels (`levels: Dictionary`), computes the
-  current price, answers unlock/affordability questions and applies effects to
-  `ConfigManager`. Furniture levels are derived from the layout, exactly like
-  `ProgressionManager`.
-- Buying a stat upgrade deducts cash from `SimulationState` and writes one or
-  more config values (`bartender_count`, `pickup_capacity`, `sound_system_level`,
-  ...). The simulation then reads them at its next decision, so no simulation
-  code knows about the shop.
-- Buying furniture uses the static slots first and falls back to a grid scan,
-  so a player-placed bar can never block all purchase locations.
-- Unlocks are derived, not stored: the first ordinary table unlocks service and
-  grants the first waitress, a VIP booth unlocks VIP seating, and the DJ booth
-  sets `dj_purchased` which unlocks the DJ sub-line.
-- `start_new_game()` applies the game baseline (starting cash, venue size, bar
-  prep time, order spend fraction, popularity feedback) before the first
-  simulation reset. Developer profiles are unaffected because the game mode
-  owns a separate `ConfigManager` instance.
-
-The UI split mirrors Developer Mode: `GameHud` and `ShopPanel` only display
-state and forward clicks, while `GameModeController` wires them to the
-simulation and progression.
+- `UpgradeCatalog` is pure static data: categories, names, descriptions, effect
+  text, max level, base cost, growth and unlock requirements.
+- `GameProgression` owns bought levels, prices, unlock/affordability answers and
+  writes effects into `ConfigManager`.
+- Buying furniture uses static slots first and falls back to a grid scan.
+- Unlocks are derived: a table unlocks payment upgrades, a VIP booth unlocks
+  VIP seating, the DJ booth sets `dj_purchased`.
+- `start_new_game()` applies the game baseline (starting cash, venue size,
+  payment defaults, popularity feedback) before the first reset.
+- `_recompute_payment_modifiers()` composes interval, value and randomness from
+  all relevant upgrade levels so one purchase does not overwrite another.
 
 ## 10. DJ and music
 
 `DJManager` is simulation-only (no audio). When `dj_purchased` is off it exposes
 zero tracks/quality and no rotation. When on:
 
-- track count starts at `available_soundtrack_count` (1) and grows with sound,
+- track count starts at `available_soundtrack_count` and grows with sound,
   equipment and experience levels;
 - rotation interval starts from `track_rotation_interval_min` and shortens with
   upgrades;
 - music quality is a normalized blend of the three upgrade levels.
 
-Music quality feeds visit chance (`music_quality_influence_visit_pct`), stay
-duration (`music_quality_influence_stay_pct`) and the seating quality component.
+Music quality feeds visit chance, stay duration and the seating quality
+component.
 
-## 11. Layout and navigation
+## 11. Rendering and presentation
 
-`LayoutManager` owns placed objects, the entrance, capacity refresh and layout
-snapshot serialization. Object footprints are type-specific defaults (bar 5x2,
-table 2x2, VIP 3x2, DJ 2x2) and can be resized in the editor. Placement
-validates venue bounds, overlap and required free access cells. Only one bar and
-one DJ zone are allowed.
+`VenueCanvas` is an immediate-mode `Control`: it draws the venue with the native
+`draw_*` API and never mutates simulation state.
 
-`VenueGrid` tracks blocked cells and computes access points around each object.
-`PathfindingService` wraps `AStarGrid2D`, supports optional diagonal movement
-and obstacle clearance, and returns `{path, length, reachable}`. Objects are
-never a valid destination; entities route to access points.
-
-The grid is rebuilt when the layout changes or when the simulation resets. While
-guests are inside, venue-size changes are deferred and logged so existing paths
-stay valid.
+- The view fits the venue into the control with a scale and offset; entities
+  interpolate between ticks with `SimulationClock.progress_alpha`.
+- Objects are rectangles with type colors and labels; blocked cells, access
+  points, guest routes, hover, selection and popularity markers are debug-aware.
+- Guest icons are SVG textures drawn per member with their own pose, tint,
+  desaturation and scale by wealth tier. Desaturation uses the engine
+  `Image.adjust_bcs()` once at load time. Group size badges are not drawn.
+- Payment popups are plain `Label` children animated by `Tween`: pop to 1.4x
+  with `TRANS_BACK/EASE_OUT`, settle, float up 40 px with `TRANS_CUBIC`, fade in
+  the last third, then `queue_free()`. X jitter avoids overlap and the number of
+  live popups is capped.
+- A `ShaderMaterial` with `assets/shaders/neon_vignette.gdshader` tints the venue
+  edges; `canvas_rect` is updated only when the control rect changes.
+- The animation layer lives in `scripts/ui/animation/`:
+  - `Easing` maps names to engine `Tween` transitions and evaluates through
+    `Tween.interpolate_value()` (plus `smoothstep`).
+  - `MotionClip`/`MotionLibrary` are thin wrappers over an `AnimationLibrary`
+    resource (`assets/animations/motion_library.tres`); poses are sampled with
+    `Animation.value_track_interpolate()`.
+  - `EmotionCatalog` and `EmotionEngine` schedule ambient poses and icon-swap
+    emotion bursts for seated groups using their own seeded RNG; they never
+    mutate simulation state.
 
 ## 12. Telemetry, inspector and logging
 
-- `DecisionLogger` stores capped event entries with simulation timestamp,
-  category, entity type/ID, message and a data dictionary. It filters by
-  category/entity and never logs per render frame.
-- `TelemetryCollector` aggregates visit, segment, seating, order, service,
-  economy and DJ statistics. It updates on `telemetry_update_interval_sec`;
-  revenue display values refresh on `revenue_display_interval_sec`. It also
-  keeps per-segment departure histories (budget, stay, wait) for averages and
-  medians.
-- `StatsPanel` renders telemetry snapshots; `LogPanel` renders the filtered
-  decision log; `InspectorPanel` shows the selected group/table/waitress/order,
-  including last decisions, route/target state and waitress task scores.
-- `VenueCanvas` interpolates entity positions between ticks using the clock's
-  progress alpha, and draws objects, grid, blocked cells, routes, popularity
-  markers and selection highlights. Guests are drawn per member with their own
-  people icon; bar guests sit on their individual bar slots and table guests on
-  their stable table slots. Icons are mipmapped SVG textures drawn with linear
-  filtering, and their tint, desaturation and size follow the guest's wealth
-  tier (grey and small for poor guests, gold and large for VIP). Multi-person
-  groups get an `xN` badge. Payments create `style = "revenue"` markers that
-  merge per group and pop above the payer's head: a 1.2 s `ease_out_circ` zoom
-  in, a 0.5 s hold and a 0.8 s `ease_out_circ` zoom out. Marker age is
-  interpolated between ticks with the clock's progress alpha, so the popup stays
-  smooth at any frame rate. Access-point dots are a debug toggle and are off by
-  default.
-- The presentation animation layer lives in `scripts/ui/animation/`:
-  `Easing` provides named curves, `MotionClip`/`MotionLibrary` reusable motion
-  shapes, `EmotionCatalog` data-driven emotions and `EmotionEngine` schedules
-  ambient poses plus icon-swap emotion bursts for seated groups. The engine has
-  its own deterministic RNG and never mutates simulation state.
+- `DecisionLogger` stores capped entries with simulation timestamp, category,
+  entity type/ID, message and data. It filters by category/entity, emits
+  `entry_added` / `log_reset`, and never logs per render frame.
+- `TelemetryCollector` aggregates visits, segments, departures, seating,
+  payments, economy and DJ statistics. It refreshes on
+  `telemetry_update_interval_sec`; revenue display values refresh on
+  `revenue_display_interval_sec`. It keeps per-segment departure histories
+  (budget, stay, wait) for averages and medians.
+- `StatsPanel` renders telemetry snapshots, `LogPanel` renders the filtered log
+  (signal-driven with a debounce timer), `InspectorPanel` shows the selected
+  group or venue object including payment state and recent decisions.
+- Both HUDs show a live FPS counter from `Engine.get_frames_per_second()`.
 
 ## 13. Profiles and layout snapshot
 
 A profile payload contains `version`, `saved_at`, `parameters`, `segments` and
-`layout`. Saving writes to `user://developer_profiles/<name>.json` and never
-modifies `res://config/default_simulation_config.json`. Loading/importing:
+`layout`. Saving writes to
+`user://developer_profiles/<name>.json` (via `DirAccess` static APIs and
+`String.path_join`) and never modifies
+`res://config/default_simulation_config.json`. Loading/importing:
 
-1. parses JSON and validates each parameter/segment;
-2. clamps numeric values to the schema range;
+1. parses JSON with a `JSON` object and reports line/message on error;
+2. validates each parameter/segment and clamps numeric values to schema range;
 3. substitutes schema defaults for invalid values and collects warnings;
 4. replaces segments, layout snapshot and config values;
 5. emits one refresh per parameter plus segment/config signals;
 6. resets the simulation and reapplies the layout.
 
-If a profile has no layout section, the current layout snapshot is cleared
-rather than silently retaining a stale venue.
+If a profile has no layout section the current snapshot is cleared rather than
+silently retaining a stale venue. JSON stays the interchange format on purpose:
+a profile is one hand-editable document containing parameters, segments and
+layout. `ConfigFile` is not used for this.
 
 ## 14. Tests
 
-`tests/run_tests.gd` is a headless `SceneTree` runner with custom assertions.
-It covers the 20 plan scenarios plus config/schema completeness, bar overflow,
-bar standing positions, revenue popups and progression upgrades:
+Headless `SceneTree` runners with custom assertions:
 
-1. bar-only start, bar overflow and progression upgrades
-2. DJ unlock and upgrades
-3. special guests and refusal
-4. popularity isolation
-5. budgets
-6. shared tables
-7. weighted seat selection
-8. VIP refusal
-9. service priority components
-10. patience ranges
-11. service unlock
-12. Level 1 flow
-13. Level 2 flow
-14. pickup vs delivery capacity
-15. multiple bartenders and bar speed
-16. pathfinding, blocked paths and unreachable exits
-17. popularity feedback
-18. seed repeatability and reset
-19. live tuning
-20. profile save/load/import/export and invalid data handling
-
-`tests/ui_smoke.gd` instantiates `DeveloperMain.tscn` headlessly and exercises
-the toolbar, layout editor, upgrades purchase path, settings, profiles, DJ toggle
-and order inspector.
-
-`tests/run_game_tests.gd` covers the game layer: catalog integrity, the new-game
-baseline, the bar start gate, table-to-service unlock, bar/menu/DJ/VIP/promo
-effects on the config, furniture caps, insufficient funds, cost growth and a
-full-catalog purchase pass. `tests/game_smoke.gd` instantiates `GameMain.tscn`,
-places the bar, runs the club for ten simulated minutes, buys table, bar and DJ
-upgrades and checks that they reach the simulation. `tests/balance_probe.gd`
-prints the one-hour progression curve.
-
-Run them with:
+| Suite | File | Current result |
+| --- | --- | --- |
+| Developer Mode acceptance | `tests/run_tests.gd` | 21 groups, 1283 checks |
+| Game progression | `tests/run_game_tests.gd` | 13 groups, 239 checks |
+| Animation / geometry | `tests/animation_tests.gd` | 293 checks |
+| UI smoke | `tests/ui_smoke.gd` | scene, toolbar, editor, profiles |
+| Game smoke | `tests/game_smoke.gd` | scene, bar placement, payments, shop |
+| Balance probe | `tests/balance_probe.gd` | one-hour progression curve |
 
 ```bash
-godot --headless --path . --script res://tests/run_tests.gd
-godot --headless --path . --script res://tests/run_game_tests.gd
-godot --headless --path . --script res://tests/ui_smoke.gd
-godot --headless --path . --script res://tests/game_smoke.gd
-godot --headless --path . --script res://tests/balance_probe.gd
+GODOT=Godot_v4.8-stable_linux.x86_64
+$GODOT --headless --path . --script res://tests/run_tests.gd
+$GODOT --headless --path . --script res://tests/run_game_tests.gd
+$GODOT --headless --path . --script res://tests/animation_tests.gd
+$GODOT --headless --path . --script res://tests/ui_smoke.gd
+$GODOT --headless --path . --script res://tests/game_smoke.gd
+$GODOT --headless --path . --script res://tests/balance_probe.gd
 ```
 
 ## 15. Known limitations
 
-- The game mode has no save game yet; the bar cannot be moved after opening.
-- The game upgrade balance is a first hypothesis, not a tuned economy.
-- Developer Mode remains a developer-only sandbox; only furniture is
-  purchasable there.
-- No real audio playback.
-- One venue and one bar/DJ zone.
-- Venue size changes while guests are inside are deferred to reset.
-- The DJ quality and venue-quality blend weights are model constants, not
-  exposed sliders (the plan specifies the effects, not these blend weights).
+- No save game for the game mode; one venue, one bar and one DJ zone.
+- The economy balance is a prototype hypothesis, not a tuned curve.
+- No real audio playback; the DJ system is simulated.
+- Venue-size changes with guests inside are deferred to reset.
 - Layout edits are locked during a run, so dynamic path recalculation is only
-  exercised by blocked-task retries; static paths are computed once per task.
+  exercised by blocked retries.
+- Emotion bursts and the revenue popup are presentation-only and not part of
+  the deterministic simulation; the emotion engine has its own seeded RNG.
