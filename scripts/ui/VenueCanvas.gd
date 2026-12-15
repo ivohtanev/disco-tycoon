@@ -66,6 +66,9 @@ var _table_gradient: Gradient
 var _vip_gradient: Gradient
 var _dj_gradient: Gradient
 var _glow_texture: GradientTexture2D
+var _grain_texture: NoiseTexture2D
+var _haze_texture: NoiseTexture2D
+var _dither_texture: ImageTexture
 
 
 func _ready() -> void:
@@ -87,6 +90,57 @@ func _build_visual_resources() -> void:
 	_vip_gradient = _make_gradient([VIP_COLOR, Color("#F0ABFC"), DJ_COLOR])
 	_dj_gradient = _make_gradient([DJ_COLOR, BAR_COLOR])
 	_glow_texture = _make_radial_glow()
+	_grain_texture = _make_noise_texture(0.09, 4)
+	_haze_texture = _make_noise_texture(0.018, 2)
+	_dither_texture = _make_bayer_texture(8)
+
+
+func _make_noise_texture(frequency: float, octaves: int) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = frequency
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = octaves
+	var texture := NoiseTexture2D.new()
+	texture.noise = noise
+	texture.width = 256
+	texture.height = 256
+	texture.seamless = true
+	texture.generate_mipmaps = true
+	return texture
+
+
+func _make_bayer_texture(size: int) -> ImageTexture:
+	var matrix := _bayer_matrix(size)
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var value := float(matrix[y][x]) / float(size * size)
+			image.set_pixel(x, y, Color(value, value, value, 1.0))
+	return ImageTexture.create_from_image(image)
+
+
+func _bayer_matrix(size: int) -> Array:
+	var matrix := [[0]]
+	var n := 1
+	while n < size:
+		var next := []
+		for y in n * 2:
+			var row := []
+			for x in n * 2:
+				var base: int = int(matrix[y % n][x % n]) * 4
+				var add := 0
+				if y >= n and x < n:
+					add = 3
+				elif y >= n:
+					add = 1
+				elif x >= n:
+					add = 2
+				row.append(base + add)
+			next.append(row)
+		matrix = next
+		n *= 2
+	return matrix
 
 
 func _make_gradient(colors: Array[Color]) -> Gradient:
@@ -285,7 +339,9 @@ func _draw() -> void:
 	_render_scale = scale_factor
 	draw_set_transform(offset, 0.0, Vector2(scale_factor, scale_factor))
 	draw_rect(Rect2(Vector2.ZERO, pixel_size), VENUE_COLOR)
+	_draw_floor_texture(pixel_size)
 	_draw_grid()
+	_draw_dust(pixel_size)
 	_draw_boundary(pixel_size)
 	_draw_objects()
 	_draw_routes()
@@ -344,6 +400,26 @@ func _hdr(color: Color, boost: float) -> Color:
 	return Color(color.r * boost, color.g * boost, color.b * boost, color.a)
 
 
+func _draw_floor_texture(pixel_size: Vector2) -> void:
+	var rect := Rect2(Vector2.ZERO, pixel_size)
+	if _haze_texture != null:
+		draw_texture_rect(_haze_texture, rect, true, Color(0.25, 0.40, 0.85, 0.05))
+	if _grain_texture != null:
+		draw_texture_rect(_grain_texture, rect, true, Color(0.55, 0.70, 1.0, 0.035))
+	if _dither_texture != null:
+		draw_texture_rect(_dither_texture, rect, true, Color(0.3, 0.5, 1.0, 0.012))
+
+
+func _draw_dust(pixel_size: Vector2) -> void:
+	for i in 48:
+		var base := Vector2(GuestMember.hash01(i, 11) * pixel_size.x,
+			GuestMember.hash01(i, 23) * pixel_size.y)
+		var drift := Vector2(sin(_anim_time * 0.3 + float(i)) * 3.0,
+			cos(_anim_time * 0.21 + float(i) * 1.7) * 2.0)
+		var alpha := 0.04 + 0.04 * (0.5 + 0.5 * sin(_anim_time * 0.7 + float(i)))
+		draw_circle(base + drift, 0.8, Color(0.6, 0.8, 1.0, alpha))
+
+
 func _draw_boundary(pixel_size: Vector2) -> void:
 	var rect := Rect2(Vector2.ZERO, pixel_size)
 	var glow := _hdr(BOUNDARY_COLOR, 1.8)
@@ -356,6 +432,14 @@ func _draw_boundary(pixel_size: Vector2) -> void:
 		var dir_y := 1.0 if corner.y <= 0.0 else -1.0
 		draw_line(corner, corner + Vector2(arm * dir_x, 0.0), glow, 3.0)
 		draw_line(corner, corner + Vector2(0.0, arm * dir_y), glow, 3.0)
+	if _dither_texture == null:
+		return
+	var strip := 12.0
+	var dither_tint := Color(BOUNDARY_COLOR, 0.05)
+	draw_texture_rect(_dither_texture, Rect2(0.0, 0.0, pixel_size.x, strip), true, dither_tint)
+	draw_texture_rect(_dither_texture, Rect2(0.0, pixel_size.y - strip, pixel_size.x, strip), true, dither_tint)
+	draw_texture_rect(_dither_texture, Rect2(0.0, 0.0, strip, pixel_size.y), true, dither_tint)
+	draw_texture_rect(_dither_texture, Rect2(pixel_size.x - strip, 0.0, strip, pixel_size.y), true, dither_tint)
 
 
 func _draw_objects() -> void:
@@ -367,6 +451,10 @@ func _draw_objects() -> void:
 		var color := gradient.sample(0.5)
 		_draw_light_pool(rect.get_center(), rect.size * 1.9, color)
 		draw_rect(rect, Color(0.0, 0.0, 0.0, 0.94))
+		if _grain_texture != null:
+			draw_texture_rect(_grain_texture, rect, true, Color(color.r, color.g, color.b, 0.10))
+		if _dither_texture != null:
+			draw_texture_rect(_dither_texture, rect, true, Color(color.r, color.g, color.b, 0.05))
 		_draw_neon_polyline(_rect_points(rect), gradient, 1.0)
 		match venue_object.type:
 			VenueObject.Type.BAR:
@@ -472,6 +560,12 @@ func _draw_bar_interior(bar: VenueObject, rect: Rect2, gradient: Gradient) -> vo
 	for i in 4:
 		var x := lerpf(inner.position.x + 12.0, inner.end.x - 12.0, float(i) / 3.0)
 		draw_circle(Vector2(x, counter_y - 2.5), 1.5, Color(1, 1, 1, 0.75))
+	for i in 7:
+		var t := float(i) / 6.0
+		var x := lerpf(inner.position.x + 10.0, inner.end.x - 10.0, t)
+		draw_line(Vector2(x, counter_y - 10.0), Vector2(x, counter_y - 6.5),
+			Color(gradient.sample(t), 0.4), 1.0)
+		draw_circle(Vector2(x, counter_y - 5.0), 1.2, Color(1, 1, 1, 0.3))
 	for i in 6:
 		var t := float(i) / 5.0
 		var x := lerpf(inner.position.x + 10.0, inner.end.x - 10.0, t)
@@ -494,7 +588,9 @@ func _draw_table_interior(venue_object: VenueObject, rect: Rect2, gradient: Grad
 			Color(gradient.sample(t), 0.75), 1.2)
 		draw_circle(point, 1.1, Color(gradient.sample(t), 0.7))
 	var pulse := 0.6 + 0.4 * sin(_anim_time * 0.9)
-	draw_circle(center, 2.0, Color(gradient.sample(0.5), 0.5))
+	var lamp_color := Color(1.0, 0.85, 0.4) if venue_object.type == VenueObject.Type.TABLE \
+		else Color(1.0, 0.4, 0.7)
+	draw_circle(center, 2.0, Color(lamp_color, 0.5))
 	draw_circle(center, 1.0, Color(1, 1, 1, 0.8 * pulse))
 	if venue_object.type == VenueObject.Type.VIP:
 		var diamond := minf(rect.size.x, rect.size.y) * 0.16
@@ -502,6 +598,14 @@ func _draw_table_interior(venue_object: VenueObject, rect: Rect2, gradient: Grad
 			center + Vector2(0.0, -diamond), center + Vector2(diamond, 0.0),
 			center + Vector2(0.0, diamond), center + Vector2(-diamond, 0.0),
 			center + Vector2(0.0, -diamond)]), gradient, 0.7, 0.4)
+		var inner_rect := rect.grow(-3.0)
+		var bracket := 7.0
+		for corner in [inner_rect.position, Vector2(inner_rect.end.x, inner_rect.position.y),
+				Vector2(inner_rect.position.x, inner_rect.end.y), inner_rect.end]:
+			var dir_x := 1.0 if corner.x == inner_rect.position.x else -1.0
+			var dir_y := 1.0 if corner.y == inner_rect.position.y else -1.0
+			draw_line(corner, corner + Vector2(bracket * dir_x, 0.0), Color(gradient.sample(0.7), 0.8), 1.0)
+			draw_line(corner, corner + Vector2(0.0, bracket * dir_y), Color(gradient.sample(0.7), 0.8), 1.0)
 
 
 func _draw_dj_interior(rect: Rect2, gradient: Gradient) -> void:
