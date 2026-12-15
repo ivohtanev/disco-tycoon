@@ -18,10 +18,12 @@ var shop: ShopPanel
 var shop_modal: ModalPopup
 var hint_label: Label
 var overlay_label: Label
-var menu_row: HBoxContainer
+var left_row: HBoxContainer
+var right_column: VBoxContainer
 var pause_button: Button
 var speed_button: Button
 var shop_button: Button
+var menu_button: Button
 
 var placing_bar: bool = true
 
@@ -54,26 +56,33 @@ func _build_ui() -> void:
 	ui_root.add_child(hud)
 	hud.setup(self)
 
-	menu_row = HBoxContainer.new()
-	menu_row.add_theme_constant_override("separation", 2)
-	ui_root.add_child(menu_row)
+	left_row = HBoxContainer.new()
+	left_row.add_theme_constant_override("separation", 8)
+	ui_root.add_child(left_row)
+
+	pause_button = _make_playback_button("pause", "Pause or resume the club.", _on_pause_pressed)
+	left_row.add_child(pause_button)
 
 	speed_button = Button.new()
 	speed_button.text = "1x"
 	speed_button.flat = true
 	speed_button.tooltip_text = "Cycle simulation speed."
-	speed_button.custom_minimum_size = Vector2(44, 36)
-	speed_button.add_theme_font_size_override("font_size", 14)
+	speed_button.custom_minimum_size = Vector2(84, 72)
+	speed_button.add_theme_font_size_override("font_size", 28)
 	speed_button.pressed.connect(_on_speed_pressed)
-	menu_row.add_child(speed_button)
+	left_row.add_child(speed_button)
 
-	pause_button = UiIcons.make_button("pause", "Pause or resume the club.", _on_pause_pressed)
-	menu_row.add_child(pause_button)
-	shop_button = UiIcons.make_button("shop", "Shop and upgrades", _on_shop_pressed, 20, NeonTheme.CYAN)
-	menu_row.add_child(shop_button)
-	menu_row.add_child(UiIcons.make_button("menu", "Return to the main menu.", _on_menu_pressed,
-		20, NeonTheme.MUTED))
-	menu_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
+	right_column = VBoxContainer.new()
+	right_column.add_theme_constant_override("separation", 10)
+	ui_root.add_child(right_column)
+
+	menu_button = _make_main_button("menu", "Return to the main menu.", _on_menu_pressed)
+	right_column.add_child(menu_button)
+	shop_button = _make_main_button("shop", "Shop and upgrades", _on_shop_pressed)
+	right_column.add_child(shop_button)
+
+	left_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+	right_column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 
 	hint_label = Label.new()
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -205,6 +214,53 @@ func _on_progression_changed() -> void:
 func _set_hint(text: String) -> void:
 	if hint_label != null:
 		hint_label.text = text
+
+
+func _make_playback_button(icon_id: String, tooltip: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.icon = UiIcons.get_icon(icon_id)
+	button.expand_icon = true
+	button.flat = true
+	button.custom_minimum_size = Vector2(84, 72)
+	button.tooltip_text = tooltip
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	button.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
+	button.pressed.connect(callback)
+	return button
+
+
+func _make_main_button(icon_id: String, tooltip: String, callback: Callable) -> Button:
+	var diameter := 96.0
+	var button := Button.new()
+	button.icon = UiIcons.get_icon(icon_id)
+	button.expand_icon = true
+	button.tooltip_text = tooltip
+	button.custom_minimum_size = Vector2(diameter, diameter)
+	button.add_theme_stylebox_override("normal", _round_button_style(diameter,
+		Color(0.02, 0.07, 0.18, 0.8), Color(0.16, 0.42, 0.78, 0.9)))
+	button.add_theme_stylebox_override("hover", _round_button_style(diameter,
+		Color(0.04, 0.12, 0.28, 0.9), NeonTheme.CYAN))
+	button.add_theme_stylebox_override("pressed", _round_button_style(diameter,
+		Color(0.02, 0.05, 0.12, 0.95), NeonTheme.CYAN))
+	button.add_theme_stylebox_override("disabled", _round_button_style(diameter,
+		Color(0.02, 0.03, 0.06, 0.6), Color(0.1, 0.12, 0.18, 0.6)))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	button.pressed.connect(callback)
+	return button
+
+
+func _round_button_style(diameter: float, background: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = background
+	style.border_color = border
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(int(diameter * 0.5))
+	var inset := diameter * 0.24
+	style.content_margin_left = inset
+	style.content_margin_right = inset
+	style.content_margin_top = inset
+	style.content_margin_bottom = inset
+	return style
 
 
 func _refresh_playback_buttons() -> void:

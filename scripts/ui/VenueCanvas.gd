@@ -961,7 +961,9 @@ func _draw_hover_and_selection() -> void:
 	if not layout.venue_grid.is_inside(hover_cell):
 		return
 	var cell_size := float(layout.venue_grid.cell_size_px)
-	draw_rect(Rect2(Vector2(hover_cell) * cell_size, Vector2(cell_size, cell_size)), Color(1, 1, 1, 0.5), false, 1.5)
+	if show_debug_overlay:
+		draw_rect(Rect2(Vector2(hover_cell) * cell_size, Vector2(cell_size, cell_size)),
+			Color(1, 1, 1, 0.5), false, 1.5)
 	if tool.begins_with("place_"):
 		var color := Color(1, 1, 1, 0.22)
 		match tool:
