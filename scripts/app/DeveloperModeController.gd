@@ -8,12 +8,13 @@ extends Control
 
 const DEFAULT_STATUS := "New run: one centered bar. Press Start, earn cash at the bar and buy tables, VIP booths or the DJ booth from Upgrades."
 
-@onready var canvas: VenueCanvas = $VenueCanvas
-@onready var ui_root: Control = $UiRoot
+@onready var canvas: VenueCanvas = $RootVBox/GameArea/VenueCanvas
+@onready var ui_root: Control = $RootVBox/GameArea/UiRoot
+@onready var toolbar_row: HBoxContainer = $RootVBox/TopControls/TopRow/ToolbarRow
+@onready var menu_row: HBoxContainer = $RootVBox/TopControls/TopRow/MenuRow
+@onready var status_row: HBoxContainer = $RootVBox/TopStatus/StatusRow
 
-var toolbar_row: HBoxContainer
 var editor_row: HBoxContainer
-var left_stack: VBoxContainer
 var settings_panel: SettingsPanel
 var upgrades_panel: UpgradesPanel
 var stats_panel: StatsPanel
@@ -98,11 +99,6 @@ func get_selection() -> Dictionary:
 # --- UI shell --------------------------------------------------------------
 
 func _build_ui() -> void:
-	left_stack = VBoxContainer.new()
-	left_stack.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	left_stack.offset_bottom = -34.0
-	left_stack.add_theme_constant_override("separation", 4)
-	ui_root.add_child(left_stack)
 	_build_toolbar()
 	_build_editor_bar()
 	_build_status_bar()
@@ -112,49 +108,36 @@ func _build_ui() -> void:
 
 
 func _build_status_bar() -> void:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 24)
-	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	row.offset_top = 8
-	row.offset_bottom = 44
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_root.add_child(row)
-
 	var time_pill := StatusPill.new("clock", NeonTheme.MUTED, 14)
 	time_label = time_pill.value_label
-	row.add_child(time_pill)
+	status_row.add_child(time_pill)
 	var money_pill := StatusPill.new("cash", NeonTheme.GOLD, 15)
 	money_label = money_pill.value_label
-	row.add_child(money_pill)
+	status_row.add_child(money_pill)
 	var fame_pill := StatusPill.new("fame", NeonTheme.MAGENTA, 14)
 	popularity_label = fame_pill.value_label
-	row.add_child(fame_pill)
+	status_row.add_child(fame_pill)
 	var guests_pill := StatusPill.new("guests", NeonTheme.TEXT, 14)
 	guests_label = guests_pill.value_label
-	row.add_child(guests_pill)
+	status_row.add_child(guests_pill)
 	var fps_pill := StatusPill.new("fps", NeonTheme.MUTED, 12)
 	fps_label = fps_pill.value_label
-	row.add_child(fps_pill)
+	status_row.add_child(fps_pill)
 
 
 func _build_menu_buttons() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
-	ui_root.add_child(row)
-	row.add_child(UiIcons.make_button("shop", "Upgrades", _on_upgrades_pressed,
+	menu_row.add_child(UiIcons.make_button("shop", "Upgrades", _on_upgrades_pressed,
 		20, NeonTheme.CYAN))
-	row.add_child(UiIcons.make_button("settings", "Simulation parameters", _on_settings_pressed,
+	menu_row.add_child(UiIcons.make_button("settings", "Simulation parameters", _on_settings_pressed,
 		20, NeonTheme.MAGENTA))
-	row.add_child(UiIcons.make_button("stats", "Live statistics", _on_stats_pressed,
+	menu_row.add_child(UiIcons.make_button("stats", "Live statistics", _on_stats_pressed,
 		20, NeonTheme.LIME))
-	row.add_child(UiIcons.make_button("log", "Decision log", _on_log_pressed,
+	menu_row.add_child(UiIcons.make_button("log", "Decision log", _on_log_pressed,
 		20, NeonTheme.TEXT))
-	row.add_child(UiIcons.make_button("inspector", "Inspector", _on_inspector_pressed,
+	menu_row.add_child(UiIcons.make_button("inspector", "Inspector", _on_inspector_pressed,
 		20, NeonTheme.TEXT))
-	row.add_child(UiIcons.make_button("menu", "Main menu", _on_main_menu,
+	menu_row.add_child(UiIcons.make_button("menu", "Main menu", _on_main_menu,
 		20, NeonTheme.MUTED))
-	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
 
 
 func _build_status_label() -> void:
@@ -225,10 +208,6 @@ func _on_inspector_pressed() -> void:
 # --- Toolbar ----------------------------------------------------------------
 
 func _build_toolbar() -> void:
-	var panel := PanelContainer.new()
-	left_stack.add_child(panel)
-	toolbar_row = HBoxContainer.new()
-	panel.add_child(toolbar_row)
 	toolbar_row.add_theme_constant_override("separation", 4)
 	toolbar_row.add_child(_make_button("Start", "Start or resume the simulation.", _on_start))
 	toolbar_row.add_child(_make_button("Pause", "Pause the simulation.", _on_pause))
@@ -370,7 +349,8 @@ func _on_new_seed() -> void:
 
 func _build_editor_bar() -> void:
 	var panel := PanelContainer.new()
-	left_stack.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	ui_root.add_child(panel)
 	editor_row = HBoxContainer.new()
 	panel.add_child(editor_row)
 	editor_row.add_theme_constant_override("separation", 3)

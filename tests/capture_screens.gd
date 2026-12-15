@@ -48,6 +48,7 @@ func _initialize() -> void:
 	var dev := dev_packed.instantiate()
 	root.add_child(dev)
 	await _settle()
+	_save("developer_main.png")
 	dev._on_settings_pressed()
 	await _settle()
 	_save("developer_settings.png")
