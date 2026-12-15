@@ -1,65 +1,75 @@
 class_name ShopPanel
-extends PanelContainer
+extends VBoxContainer
 
-## Player-facing upgrade shop. It renders UpgradeCatalog categories from
-## GameProgression data and forwards buy clicks; pricing, unlocks and
-## effects live in GameProgression.
+## Player-facing upgrade shop, shown inside one large modal with a tab per
+## category. It renders UpgradeCatalog data from GameProgression and forwards
+## buy clicks; pricing, unlocks and effects live in GameProgression.
+
+const REFRESH_INTERVAL := 0.25
+const TAB_ICONS := {
+	"bar": "bar",
+	"menu": "menu_card",
+	"service": "service",
+	"tables": "tables",
+	"vip": "vip",
+	"dj": "dj",
+	"promo": "promo",
+}
 
 var controller: Node
 var cash_label: Label
 var hint_label: Label
-var rows_box: VBoxContainer
-var category_row: HFlowContainer
+var tabs: TabContainer
 var rows: Dictionary[String, Dictionary] = {}
 var category_buttons: Dictionary[String, Button] = {}
 var current_category: String = "bar"
 var refresh_timer: Timer
 
-const REFRESH_INTERVAL := 0.25
-
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(430, 0)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	add_child(vbox)
-
-	var header_row := HBoxContainer.new()
-	header_row.add_theme_constant_override("separation", 12)
-	vbox.add_child(header_row)
+	add_theme_constant_override("separation", 10)
 
 	var title := Label.new()
-	title.text = "UPGRADES"
-	title.add_theme_font_size_override("font_size", 16)
+	title.text = "SHOP & UPGRADES"
+	title.add_theme_font_override("font", NeonTheme.font())
+	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", NeonTheme.CYAN)
-	header_row.add_child(title)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(title)
 
 	cash_label = Label.new()
-	cash_label.add_theme_font_size_override("font_size", 15)
+	cash_label.add_theme_font_size_override("font_size", 18)
 	cash_label.add_theme_color_override("font_color", NeonTheme.GOLD)
-	header_row.add_child(cash_label)
+	cash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(cash_label)
 
-	category_row = HFlowContainer.new()
-	category_row.add_theme_constant_override("h_separation", 4)
-	category_row.add_theme_constant_override("v_separation", 4)
-	vbox.add_child(category_row)
-	_build_category_buttons()
-
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
-
-	rows_box = VBoxContainer.new()
-	rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rows_box.add_theme_constant_override("separation", 6)
-	scroll.add_child(rows_box)
+	tabs = TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.add_theme_font_size_override("font_size", 17)
+	add_child(tabs)
+	var index := 0
+	for category_id in UpgradeCatalog.CATEGORY_ORDER:
+		var definition := UpgradeCatalog.get_category(category_id)
+		var scroll := ScrollContainer.new()
+		scroll.name = str(definition.get("name", category_id))
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		tabs.add_child(scroll)
+		var rows_box := VBoxContainer.new()
+		rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows_box.add_theme_constant_override("separation", 8)
+		scroll.add_child(rows_box)
+		for upgrade_id in UpgradeCatalog.get_category_upgrades(category_id):
+			_build_row(rows_box, str(upgrade_id))
+		tabs.set_tab_icon(index, UiIcons.get_icon(str(TAB_ICONS.get(category_id, "shop"))))
+		index += 1
+	tabs.tab_changed.connect(_on_tab_changed)
 
 	hint_label = Label.new()
-	hint_label.add_theme_font_size_override("font_size", 11)
+	hint_label.add_theme_font_size_override("font_size", 13)
 	hint_label.add_theme_color_override("font_color", NeonTheme.MUTED)
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(hint_label)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(hint_label)
 
 	refresh_timer = Timer.new()
 	refresh_timer.wait_time = REFRESH_INTERVAL
@@ -73,94 +83,78 @@ func setup(game_controller: Node) -> void:
 	_select_category("bar")
 
 
-func _build_category_buttons() -> void:
-	var group := ButtonGroup.new()
-	for category_id in UpgradeCatalog.CATEGORY_ORDER:
-		var definition := UpgradeCatalog.get_category(category_id)
-		var button := Button.new()
-		button.text = str(definition.get("name", category_id))
-		button.toggle_mode = true
-		button.button_group = group
-		button.add_theme_font_size_override("font_size", 12)
-		button.pressed.connect(func() -> void: _select_category(category_id))
-		category_row.add_child(button)
-		category_buttons[category_id] = button
+func _build_row(parent: VBoxContainer, upgrade_id: String) -> void:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = NeonTheme.PANEL_LIGHT
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", style)
+	parent.add_child(panel)
+
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	panel.add_child(row)
+
+	var top := HBoxContainer.new()
+	row.add_child(top)
+	var name_label := Label.new()
+	name_label.add_theme_font_size_override("font_size", 18)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_label)
+	var level_label := Label.new()
+	level_label.add_theme_font_size_override("font_size", 14)
+	level_label.add_theme_color_override("font_color", NeonTheme.CYAN)
+	top.add_child(level_label)
+
+	var description_label := Label.new()
+	description_label.add_theme_font_size_override("font_size", 13)
+	description_label.add_theme_color_override("font_color", NeonTheme.MUTED)
+	description_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(description_label)
+
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 10)
+	row.add_child(bottom)
+	var effect_label := Label.new()
+	effect_label.add_theme_font_size_override("font_size", 13)
+	effect_label.add_theme_color_override("font_color", NeonTheme.LIME)
+	effect_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(effect_label)
+	var buy_button := Button.new()
+	buy_button.add_theme_font_size_override("font_size", 14)
+	buy_button.custom_minimum_size = Vector2(150, 34)
+	buy_button.pressed.connect(func() -> void: _on_buy_pressed(upgrade_id))
+	bottom.add_child(buy_button)
+
+	rows[upgrade_id] = {
+		"name": name_label,
+		"level": level_label,
+		"description": description_label,
+		"effect": effect_label,
+		"button": buy_button,
+	}
+
+
+func _on_tab_changed(index: int) -> void:
+	if index < 0 or index >= UpgradeCatalog.CATEGORY_ORDER.size():
+		return
+	current_category = UpgradeCatalog.CATEGORY_ORDER[index]
+	var category := UpgradeCatalog.get_category(current_category)
+	if hint_label != null:
+		hint_label.text = str(category.get("hint", ""))
+	_refresh_rows()
 
 
 func _select_category(category_id: String) -> void:
 	current_category = category_id
-	if category_buttons.has(category_id):
-		(category_buttons[category_id] as Button).set_pressed_no_signal(true)
-	_rebuild_rows()
-
-
-func _rebuild_rows() -> void:
-	for child in rows_box.get_children():
-		child.queue_free()
-	rows.clear()
-	if controller == null:
-		return
-	var progression: GameProgression = controller.get_progression()
-	if progression == null:
-		return
-	for upgrade_id in UpgradeCatalog.get_category_upgrades(current_category):
-		var info := progression.get_upgrade_info(upgrade_id)
-		if info.is_empty():
-			continue
-		var panel := PanelContainer.new()
-		var style := StyleBoxFlat.new()
-		style.bg_color = NeonTheme.PANEL_LIGHT
-		style.set_corner_radius_all(5)
-		style.content_margin_left = 8
-		style.content_margin_right = 8
-		style.content_margin_top = 6
-		style.content_margin_bottom = 6
-		panel.add_theme_stylebox_override("panel", style)
-		rows_box.add_child(panel)
-
-		var row := VBoxContainer.new()
-		row.add_theme_constant_override("separation", 2)
-		panel.add_child(row)
-
-		var top := HBoxContainer.new()
-		row.add_child(top)
-		var name_label := Label.new()
-		name_label.add_theme_font_size_override("font_size", 14)
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(name_label)
-		var level_label := Label.new()
-		level_label.add_theme_font_size_override("font_size", 12)
-		level_label.add_theme_color_override("font_color", NeonTheme.CYAN)
-		top.add_child(level_label)
-
-		var description_label := Label.new()
-		description_label.add_theme_font_size_override("font_size", 11)
-		description_label.add_theme_color_override("font_color", NeonTheme.MUTED)
-		description_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(description_label)
-
-		var bottom := HBoxContainer.new()
-		bottom.add_theme_constant_override("separation", 8)
-		row.add_child(bottom)
-		var effect_label := Label.new()
-		effect_label.add_theme_font_size_override("font_size", 11)
-		effect_label.add_theme_color_override("font_color", NeonTheme.LIME)
-		effect_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bottom.add_child(effect_label)
-		var buy_button := Button.new()
-		buy_button.add_theme_font_size_override("font_size", 12)
-		buy_button.custom_minimum_size = Vector2(120, 0)
-		buy_button.pressed.connect(func() -> void: _on_buy_pressed(upgrade_id))
-		bottom.add_child(buy_button)
-
-		rows[upgrade_id] = {
-			"name": name_label,
-			"level": level_label,
-			"description": description_label,
-			"effect": effect_label,
-			"button": buy_button,
-		}
-	_refresh_rows()
+	var index := UpgradeCatalog.CATEGORY_ORDER.find(category_id)
+	if index >= 0 and tabs != null:
+		tabs.current_tab = index
+		_on_tab_changed(index)
 
 
 func refresh() -> void:
@@ -170,9 +164,7 @@ func refresh() -> void:
 	var simulation: SimulationController = controller.get_simulation()
 	if progression == null or simulation == null:
 		return
-	cash_label.text = "$%.2f" % simulation.state.money
-	var category := UpgradeCatalog.get_category(current_category)
-	hint_label.text = str(category.get("hint", ""))
+	cash_label.text = "Cash: $%.2f" % simulation.state.money
 	_refresh_rows()
 
 

@@ -1,12 +1,7 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/app/DeveloperModeController.gd" id="1_app"]
 [ext_resource type="PackedScene" path="res://scenes/venue/VenueCanvas.tscn" id="2_canvas"]
-[ext_resource type="PackedScene" path="res://scenes/ui/SettingsPanel.tscn" id="3_settings"]
-[ext_resource type="PackedScene" path="res://scenes/ui/StatsPanel.tscn" id="4_stats"]
-[ext_resource type="PackedScene" path="res://scenes/ui/LogPanel.tscn" id="5_log"]
-[ext_resource type="PackedScene" path="res://scenes/ui/InspectorPanel.tscn" id="6_inspector"]
-[ext_resource type="PackedScene" path="res://scenes/ui/UpgradesPanel.tscn" id="7_upgrades"]
 
 [node name="DeveloperMain" type="Control"]
 layout_mode = 3
@@ -17,75 +12,19 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_app")
 
-[node name="RootVBox" type="VBoxContainer" parent="."]
+[node name="VenueCanvas" parent="." instance=ExtResource("2_canvas")]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 4
 
-[node name="Toolbar" type="PanelContainer" parent="RootVBox"]
-layout_mode = 2
-
-[node name="ToolbarRow" type="HBoxContainer" parent="RootVBox/Toolbar"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="MainSplit" type="HSplitContainer" parent="RootVBox"]
-layout_mode = 2
-size_flags_vertical = 3
-split_offset = 880
-
-[node name="LeftColumn" type="VBoxContainer" parent="RootVBox/MainSplit"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 4
-
-[node name="EditorBar" type="PanelContainer" parent="RootVBox/MainSplit/LeftColumn"]
-layout_mode = 2
-
-[node name="EditorRow" type="HBoxContainer" parent="RootVBox/MainSplit/LeftColumn/EditorBar"]
-layout_mode = 2
-theme_override_constants/separation = 3
-
-[node name="VenueCanvas" parent="RootVBox/MainSplit/LeftColumn" instance=ExtResource("2_canvas")]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="BottomTabs" type="TabContainer" parent="RootVBox/MainSplit/LeftColumn"]
-custom_minimum_size = Vector2(0, 250)
-layout_mode = 2
-
-[node name="Upgrades" parent="RootVBox/MainSplit/LeftColumn/BottomTabs" instance=ExtResource("7_upgrades")]
-layout_mode = 2
-
-[node name="Stats" parent="RootVBox/MainSplit/LeftColumn/BottomTabs" instance=ExtResource("4_stats")]
-visible = false
-layout_mode = 2
-
-[node name="Log" parent="RootVBox/MainSplit/LeftColumn/BottomTabs" instance=ExtResource("5_log")]
-visible = false
-layout_mode = 2
-
-[node name="Inspector" parent="RootVBox/MainSplit/LeftColumn/BottomTabs" instance=ExtResource("6_inspector")]
-visible = false
-layout_mode = 2
-
-[node name="Settings" parent="RootVBox/MainSplit" instance=ExtResource("3_settings")]
-layout_mode = 2
-custom_minimum_size = Vector2(430, 0)
-
-[node name="StatusBar" type="PanelContainer" parent="RootVBox"]
-layout_mode = 2
-
-[node name="StatusRow" type="HBoxContainer" parent="RootVBox/StatusBar"]
-layout_mode = 2
-
-[node name="StatusLabel" type="Label" parent="RootVBox/StatusBar/StatusRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 11
-text = "Starting Developer Mode..."
-autowrap_mode = 2
+[node name="UiRoot" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2

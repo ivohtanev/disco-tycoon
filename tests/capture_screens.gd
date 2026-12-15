@@ -38,8 +38,19 @@ func _initialize() -> void:
 	_save("game_running.png")
 
 	app.shop._select_category("dj")
+	app._on_shop_pressed()
 	await _settle()
 	_save("game_shop_dj.png")
+	game_instance.queue_free()
+	await process_frame
+
+	var dev_packed: PackedScene = load("res://scenes/developer/DeveloperMain.tscn")
+	var dev := dev_packed.instantiate()
+	root.add_child(dev)
+	await _settle()
+	dev._on_settings_pressed()
+	await _settle()
+	_save("developer_settings.png")
 
 	quit(0)
 
