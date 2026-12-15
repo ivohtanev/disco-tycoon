@@ -2,8 +2,8 @@
 
 **Project:** Nightclub Tycoon  
 **Engine:** Godot 4.8 stable (`Godot_v4.8-stable_linux.x86_64`)  
-**Status:** Developer Mode sandbox complete, plus a playable game prototype (menu, bar placement, full upgrade tree); every suite passing.  
-**Last updated:** 2026-12-14
+**Status:** Developer Mode sandbox and playable prototype; payment-only economy (no waitresses/orders); every suite passing.  
+**Last updated:** 2026-12-15
 
 ## Milestones
 
@@ -237,6 +237,19 @@ Additional headless checks performed:
   blocked-task retries rather than moving obstacles mid-walk.
 - Profile export defaults to `user://exports/`; importing uses the file dialog
   and accepts any readable JSON profile.
+
+### Milestone 5 — Payment-only economy and animation polish (2026-12-15) — DONE
+- Removed the waitress / order / bartender pipeline; seated people pay
+  independently every `payment_interval_sec` (default 5 s, upgrade-driven).
+- Each person owns a budget, a payment timer and paid total; richer guests pay
+  more and the venue budget fills gradually over a guest's stay.
+- Payment interval, value and randomness are config parameters changed by the
+  service/menu upgrades.
+- Cash popups are plain `Label` nodes animated with `Tween` (no outline or
+  background); the `x2 x3 ...` group badge was removed.
+- FPS counters added to the game HUD and the developer toolbar.
+- Motion clips live in an engine `AnimationLibrary`; easing uses Tween
+  transitions. Suites: developer 1283, game 239, animation 293 checks.
 
 ## Next steps (outside this deliverable)
 

@@ -10,7 +10,6 @@ var _failures: int = 0
 
 func _initialize() -> void:
 	_test_easing_curves()
-	_test_revenue_popup()
 	_test_motion_clips()
 	_test_emotion_catalog()
 	_test_emotion_engine()
@@ -19,7 +18,6 @@ func _initialize() -> void:
 	_test_mixed_group_members()
 	_test_member_paths_to_bar()
 	_test_member_paths_to_shared_table()
-	_test_waitress_staff_spots()
 	if _failures == 0:
 		print("ALL ANIMATION TESTS PASSED  (%d checks)" % _checks)
 		quit(0)
@@ -50,36 +48,6 @@ func _test_easing_curves() -> void:
 		check(mid >= -0.2 and mid <= 1.3, "%s midpoint stays sane" % easing_name)
 	check(Easing.of("ease_out_back", 0.7) > 1.0, "ease_out_back overshoots")
 	check(Easing.of("ease_out_bounce", 0.5) > 0.0, "ease_out_bounce evaluates")
-
-
-func _test_revenue_popup() -> void:
-	# The popup is a Tween stepped with simulation time: zoom in, hold, zoom out.
-	var popup := RevenuePopup.new(create_tween())
-	check(is_equal_approx(popup.scale, RevenuePopup.MIN_SCALE),
-		"the revenue popup starts small")
-
-	var previous := popup.scale
-	var max_step := 0.0
-	for i in range(1, 151):
-		popup.step(RevenuePopup.TOTAL_SEC / 150.0)
-		var elapsed := RevenuePopup.TOTAL_SEC * float(i) / 150.0
-		if elapsed < RevenuePopup.ZOOM_IN_SEC:
-			check(popup.scale >= previous, "the revenue zoom in is monotonic")
-		elif elapsed > RevenuePopup.ZOOM_IN_SEC + RevenuePopup.HOLD_SEC:
-			check(popup.scale <= previous, "the revenue zoom out is monotonic")
-		else:
-			check(absf(popup.scale - 1.0) < 0.001, "the revenue popup holds its full scale")
-		max_step = maxf(max_step, absf(popup.scale - previous))
-		previous = popup.scale
-	check(max_step < 0.2, "the revenue popup has no hard scale jump between frames")
-	popup.step(0.01)
-	check(absf(popup.scale - RevenuePopup.MIN_SCALE) < 0.001,
-		"the revenue popup zooms back out")
-	check(is_zero_approx(popup.fade), "the revenue popup fades out by the end")
-	check(popup.finished, "the revenue popup timeline finishes")
-	popup.restart()
-	check(is_equal_approx(popup.scale, RevenuePopup.MIN_SCALE) and not popup.finished,
-		"restart resets the revenue popup")
 
 
 func _test_motion_clips() -> void:
@@ -352,39 +320,3 @@ func _test_member_paths_to_shared_table() -> void:
 				"shared table guests do not overlap")
 
 
-func _test_waitress_staff_spots() -> void:
-	var config := ConfigManager.new()
-	config.set_value("waitress_count", 3)
-	var layout := LayoutManager.new(config)
-	layout.with_starting_layout()
-	var sim := SimulationController.new(config, layout)
-	sim.waitress_manager.sync_waitresses()
-	check_eq(sim.state.waitresses.size(), 3, "three waitresses are spawned")
-	var bar := layout.get_bar()
-	var spots: Dictionary = {}
-	for raw_waitress in sim.state.waitresses.values():
-		var waitress: Waitress = raw_waitress
-		check(waitress.idle_cell != Vector2i(-1, -1), "each waitress gets a staff spot")
-		check(layout.venue_grid.is_walkable(waitress.idle_cell), "staff spots are walkable")
-		check(not bar.access_points.has(waitress.idle_cell), "staff spots stay outside the guest ring")
-		check(not spots.has(waitress.idle_cell), "waitresses never share one staff spot")
-		spots[waitress.idle_cell] = true
-	var waitress: Waitress = sim.state.waitresses.values()[0]
-	var start := Vector2(layout.entrance) + Vector2(0.5, 0.5)
-	waitress.position = start
-	waitress.prev_position = start
-	sim.waitress_manager._return_home(waitress)
-	check_eq(waitress.state, Waitress.State.WALK_TO_BAR, "returning home is a real walk")
-	check_eq(waitress.path[waitress.path.size() - 1], waitress.idle_cell,
-		"the home path ends on the assigned staff spot")
-	var before := waitress.position
-	sim.waitress_manager._tick_waitress(waitress, 0.1)
-	check(waitress.position.distance_to(before) <= waitress.speed_cells_per_sec * 0.1 + 0.01,
-		"returning to the bar never teleports the waitress")
-	var ticks := 0
-	while (waitress.state != Waitress.State.IDLE or waitress.position.distance_to(
-			Vector2(waitress.idle_cell) + Vector2(0.5, 0.5)) > 0.01) and ticks < 600:
-		sim.waitress_manager._tick_waitress(waitress, 0.1)
-		ticks += 1
-	check(waitress.position.distance_to(Vector2(waitress.idle_cell) + Vector2(0.5, 0.5)) < 0.01,
-		"the waitress ends exactly on her staff spot")

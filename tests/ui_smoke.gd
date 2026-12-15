@@ -15,8 +15,7 @@ func _initialize() -> void:
 	await process_frame
 	var app := scene as DeveloperModeController
 	print("app ready: ", app != null)
-	print("bar: ", app.layout.has_bar(), " objects: ", app.layout.objects.size(),
-		" waitresses: ", app.get_simulation().state.waitresses.size())
+	print("bar: ", app.layout.has_bar(), " objects: ", app.layout.objects.size())
 
 	var start_result := app.get_simulation().start()
 	print("start: ", start_result)
@@ -28,17 +27,17 @@ func _initialize() -> void:
 	app.stats_panel.refill()
 	app.log_panel._refresh_log()
 	app.inspector_panel.refill()
-	var inspected_order := -1
-	for raw_order_id in app.get_simulation().state.orders.keys():
-		inspected_order = int(raw_order_id)
+	var inspected_group := -1
+	for raw_group_id in app.get_simulation().state.groups.keys():
+		inspected_group = int(raw_group_id)
 		break
-	if inspected_order >= 0:
-		app.set_selection("order", inspected_order)
+	if inspected_group >= 0:
+		app.set_selection("group", inspected_group)
 		app.inspector_panel.refill()
-		print("inspected order: ", inspected_order, " chars: ",
+		print("inspected group: ", inspected_group, " chars: ",
 			app.inspector_panel.text_label.text.length())
 	else:
-		print("WARNING: no order to inspect")
+		print("WARNING: no group to inspect")
 
 	app._on_reset()
 	print("after reset time: ", app.get_simulation().state.sim_time,
@@ -92,7 +91,6 @@ func _initialize() -> void:
 	app._on_new_run()
 	print("after new run: objects=", app.layout.objects.size(),
 		" tables=", app.layout.objects_of_type(VenueObject.Type.TABLE).size(),
-		" waitresses=", app.get_simulation().state.waitresses.size(),
 		" cash=", app.get_simulation().state.money)
 	print("UI smoke done: sim_time=", app.get_simulation().state.sim_time)
 	quit(0)

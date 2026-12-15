@@ -101,33 +101,6 @@ func _build_snapshot(now: float) -> Dictionary:
 		segment_active[group.segment_id] = int(segment_active.get(group.segment_id, 0)) + 1
 		segment_persons[group.segment_id] = int(segment_persons.get(group.segment_id, 0)) + group.size
 
-	var order_counts := {
-		"requested": 0, "queued": 0, "preparing": 0, "ready": 0,
-		"picked_up": 0, "delivered": 0, "paid": 0, "cancelled": 0,
-	}
-	var paid_value_sum := 0.0
-	var paid_count := 0
-	for raw_order in state.orders.values():
-		var order: Order = raw_order
-		match order.state:
-			Order.State.REQUESTED: order_counts["requested"] += 1
-			Order.State.QUEUED: order_counts["queued"] += 1
-			Order.State.PREPARING: order_counts["preparing"] += 1
-			Order.State.READY: order_counts["ready"] += 1
-			Order.State.PICKED_UP: order_counts["picked_up"] += 1
-			Order.State.DELIVERED: order_counts["delivered"] += 1
-			Order.State.PAID:
-				order_counts["paid"] += 1
-				paid_value_sum += order.value
-				paid_count += 1
-			Order.State.CANCELLED: order_counts["cancelled"] += 1
-
-	var waitress_states: Dictionary = {}
-	for raw_waitress in state.waitresses.values():
-		var waitress: Waitress = raw_waitress
-		var key := waitress.state_name()
-		waitress_states[key] = int(waitress_states.get(key, 0)) + 1
-
 	var bar := layout.get_bar()
 	var bar_occupied := bar.occupied_persons if bar != null else 0
 	var bar_capacity := bar.capacity if bar != null else 0
@@ -176,10 +149,10 @@ func _build_snapshot(now: float) -> Dictionary:
 	var revenue_per_min := _cached_revenue_per_min
 	var arrivals_per_min := state.counter(Metrics.ARRIVALS) / maxf(now, 1.0) * 60.0
 
-	var prep_avg := state.counter(Metrics.PREP_TIME_SUM) / maxf(1.0, state.counter(Metrics.PREP_TIME_COUNT))
-	var delivery_avg := state.counter(Metrics.DELIVERY_TIME_SUM) / maxf(1.0, state.counter(Metrics.DELIVERY_TIME_COUNT))
 	var seating_avg := state.counter(Metrics.SEATING_TIME_SUM) / maxf(1.0, state.counter(Metrics.SEATING_TIME_COUNT))
 	var wait_avg := state.counter(Metrics.WAIT_TIME_SUM) / maxf(1.0, state.counter(Metrics.WAIT_TIME_COUNT))
+	var payment_count := state.counter(Metrics.PAYMENTS_MADE)
+	var payment_value := state.counter(Metrics.PAYMENT_VALUE_SUM)
 
 	var snapshot := {
 		"time": now,
@@ -217,25 +190,12 @@ func _build_snapshot(now: float) -> Dictionary:
 			"avg_seating_time": seating_avg,
 			"avg_wait_time": wait_avg,
 		},
-		"orders": {
-			"counts": order_counts,
-			"created": int(state.counter(Metrics.ORDERS_CREATED)),
-			"prepared": int(state.counter(Metrics.ORDERS_PREPARED)),
-			"delivered": int(state.counter(Metrics.ORDERS_DELIVERED)),
-			"paid": int(state.counter(Metrics.ORDERS_PAID)),
-			"bar_paid": int(state.counter(Metrics.BAR_ORDERS_PAID)),
-			"cancelled": int(state.counter(Metrics.ORDERS_CANCELLED)),
-			"repeat": int(state.counter(Metrics.REPEAT_ORDERS)),
-			"bar_queue": (bar_manager_queue()),
-			"avg_prep_time": prep_avg,
-			"avg_delivery_time": delivery_avg,
-			"blocked_tasks": int(state.counter(Metrics.BLOCKED_TASKS)),
-			"blocked_paths": int(state.counter(Metrics.BLOCKED_PATHS)),
-			"avg_value": paid_value_sum / maxf(1.0, float(paid_count)),
-		},
-		"service": {
-			"waitress_count": state.waitresses.size(),
-			"waitress_states": waitress_states,
+		"payments": {
+			"count": int(payment_count),
+			"value": payment_value,
+			"avg": payment_value / maxf(1.0, payment_count),
+			"interval": config.get_float("payment_interval_sec"),
+			"multiplier": config.get_float("payment_value_multiplier"),
 		},
 		"economy": {
 			"money": state.money,
@@ -254,10 +214,6 @@ func _build_snapshot(now: float) -> Dictionary:
 		},
 	}
 	return snapshot
-
-
-func bar_manager_queue() -> int:
-	return int(state.counter("bar_queue_length"))
 
 
 func _average(values: Array) -> float:

@@ -40,10 +40,11 @@ The main scene is the main menu (`res://scenes/main/MainMenu.tscn`):
 ### Playing
 
 Click inside the empty club to place the bar; the simulation starts at once.
-Guests stand at the bar and order directly. Earn cash and open the shop on the
-right: bartenders and shaker speed raise throughput, tables unlock waitress
-service, the DJ booth unlocks music upgrades, VIP booths attract wealthier
-guests, and the menu and promo lines raise order value and attraction.
+Guests are seated at the bar, tables or VIP booths and every person pays their
+own tab on a timer, so the venue budget fills gradually. Earn cash and open the
+shop on the right: bar space, table and VIP seats, a faster payment interval,
+bigger tips, the DJ booth and promo upgrades. Payment speed and value come from
+upgrades, never from hardcoded timers.
 
 The HUD shows cash, popularity, guests, the clock and speed controls (1x, 2x,
 4x), with pause and a menu button. Upgrade prices grow per level and locked rows
@@ -74,7 +75,7 @@ export/import as JSON.
 `user://` resolves to the Godot user data directory for this project (on Linux
 usually `~/.local/share/godot/app_userdata/Nightclub Tycoon/`).
 
-The config holds 114 live parameters in 13 categories and five editable guest
+The config holds 82 live parameters in 10 categories and five editable guest
 segments. Saving a profile never modifies the default config file. Loading or
 importing validates and clamps every value; invalid values fall back to schema
 defaults with warnings.
@@ -88,13 +89,13 @@ them at decision time.
 ```bash
 GODOT=godot
 
-# Developer Mode acceptance suite (27 groups, 1520 checks)
+# Developer Mode acceptance suite (21 groups, 1283 checks)
 $GODOT --headless --path . --script res://tests/run_tests.gd
 
-# Game progression suite (13 groups, 279 checks)
+# Game progression suite (13 groups, 239 checks)
 $GODOT --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation, seating geometry and staff placement suite (441 checks)
+# Animation and seating geometry suite (293 checks)
 $GODOT --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test
@@ -126,7 +127,7 @@ scenes/ui/                  developer panels
 scripts/app/                GameModeController, DeveloperModeController, MainMenuController
 scripts/game/               UpgradeCatalog + GameProgression (player progression)
 scripts/config/             ConfigSchema + ConfigManager
-scripts/models/             GuestGroup, GuestSegment, Order, VenueObject, Waitress
+scripts/models/             GuestGroup, GuestMember, GuestSegment, VenueObject
 scripts/navigation/         VenueGrid + PathfindingService
 scripts/layout/             LayoutManager (objects, entrance, snapshot I/O)
 scripts/simulation/         Clock, RNG, state, all simulation managers

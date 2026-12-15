@@ -20,9 +20,6 @@ var arrival_manager: ArrivalManager
 var seating_manager: SeatingManager
 var popularity_manager: PopularityManager
 var economy_manager: EconomyManager
-var order_manager: OrderManager
-var bar_manager: BarManager
-var waitress_manager: WaitressManager
 var guest_behavior: GuestBehaviorManager
 var dj_manager: DJManager
 var progression: ProgressionManager
@@ -43,11 +40,7 @@ func _init(config_manager: ConfigManager, layout_manager: LayoutManager) -> void
 	guest_generator = GuestGenerator.new(config, rng)
 	popularity_manager = PopularityManager.new(config, state, logger)
 	economy_manager = EconomyManager.new(config, rng, state, logger)
-	order_manager = OrderManager.new(config, rng, state, economy_manager, logger)
-	bar_manager = BarManager.new(config, rng, state, economy_manager, logger)
-	order_manager.set_bar_manager(bar_manager)
-	waitress_manager = WaitressManager.new(config, rng, state, layout, logger, order_manager, bar_manager, economy_manager)
-	guest_behavior = GuestBehaviorManager.new(config, rng, state, layout, logger, order_manager, popularity_manager)
+	guest_behavior = GuestBehaviorManager.new(config, rng, state, layout, logger, popularity_manager)
 	arrival_manager = ArrivalManager.new(config, rng, state, guest_generator, layout, logger)
 	seating_manager = SeatingManager.new(config, rng, state, layout, logger)
 	dj_manager = DJManager.new(config, rng, logger)
@@ -82,9 +75,6 @@ func reset() -> void:
 	guest_generator.refresh_segments()
 	popularity_manager.reset()
 	economy_manager.reset()
-	order_manager.bar_manager = bar_manager
-	bar_manager.reset()
-	waitress_manager.reset()
 	guest_behavior.reset()
 	arrival_manager.reset()
 	seating_manager.reset()
@@ -166,8 +156,7 @@ func _on_tick() -> void:
 	seating_manager.process_pending_groups()
 	guest_behavior.tick(tick)
 	seating_manager.process_waiting_groups(state.sim_time)
-	bar_manager.tick(tick)
-	waitress_manager.tick(tick)
+	economy_manager.tick(tick)
 	dj_manager.tick(tick)
 	telemetry.update(state.sim_time)
 
@@ -199,8 +188,6 @@ func _on_config_value_changed(id: String, value: Variant) -> void:
 					"parameter": id,
 					"active_groups": state.active_groups().size(),
 				})
-		"waitress_count":
-			waitress_manager.sync_waitresses()
 		"dj_purchased", "sound_system_level", "dj_equipment_level", "dj_experience_level", "menu_level":
 			_apply_music_quality()
 		"random_seed":

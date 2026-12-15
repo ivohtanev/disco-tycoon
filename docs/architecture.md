@@ -4,6 +4,12 @@ This document describes the Developer Mode prototype's runtime structure,
 simulation algorithms and data flow. Code and identifiers are in English; the
 project deliberately keeps simulation logic out of scenes and UI scripts.
 
+> **Current economy (2026-12-15):** the waitress/order pipeline has been
+> removed. Seated people pay independently on a configurable interval
+> (`payment_interval_sec`), driven by `EconomyManager`. Sections below that
+> describe orders, waitresses or bartenders are historical and no longer match
+> the code.
+
 ## 1. High-level structure
 
 ```text

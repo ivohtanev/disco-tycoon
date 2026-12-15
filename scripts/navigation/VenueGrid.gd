@@ -2,7 +2,7 @@ class_name VenueGrid
 extends RefCounted
 
 ## Grid representation of the venue. Owns the AStarGrid2D instance used
-## for all guest and waitress navigation.
+## for all guest navigation.
 
 var width: int = 34
 var height: int = 20

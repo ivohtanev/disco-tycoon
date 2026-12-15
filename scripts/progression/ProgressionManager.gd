@@ -16,7 +16,7 @@ const UPGRADE_IDS: Array[String] = ["table", "vip", "dj"]
 const UPGRADES := {
 	"table": {
 		"name": "Ordinary table",
-		"description": "Adds a table where the waitress can serve seated guests.",
+		"description": "Adds a table where guests can sit and pay their tab.",
 		"object_type": VenueObject.Type.TABLE,
 		"cost_param": "upgrade_table_cost",
 		"max_param": "max_ordinary_tables",

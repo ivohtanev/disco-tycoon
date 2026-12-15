@@ -13,11 +13,8 @@ const CATEGORIES: Array[Dictionary] = [
 	{"id": "groups", "name": "Group Size & Preferences"},
 	{"id": "stay", "name": "Stay Duration & Patience"},
 	{"id": "seating", "name": "Seating & Shared Tables"},
-	{"id": "priority", "name": "Service Priority"},
-	{"id": "bar", "name": "Bar & Orders"},
-	{"id": "waitresses", "name": "Waitresses & Service Upgrades"},
 	{"id": "dj", "name": "DJ & Soundtrack"},
-	{"id": "economy", "name": "Economy"},
+	{"id": "economy", "name": "Economy & Payments"},
 	{"id": "navigation", "name": "Navigation & Layout"},
 	{"id": "debug", "name": "Debug & Telemetry"},
 ]
@@ -144,20 +141,10 @@ static func _build_parameters() -> Array[Dictionary]:
 		"float", 35.0, 0.0, 100.0, 1.0, "%", "new_group"))
 	params.append(_p("waiting_time_randomness_pct", "stay", "Waiting time randomness", "Random variation around the segment patience range.",
 		"float", 50.0, 0.0, 100.0, 1.0, "%", "new_group"))
-	params.append(_p("additional_order_chance_pct", "stay", "Additional order chance per interval", "Chance for a group to place another order when the repeat interval elapses.",
-		"float", 20.0, 0.0, 100.0, 1.0, "%", "instant"))
 	params.append(_p("satisfaction_loss_while_waiting", "stay", "Satisfaction loss while waiting", "Satisfaction lost per simulated minute spent waiting.",
 		"float", 0.2, 0.0, 5.0, 0.05, "/min", "instant"))
 	params.append(_p("leave_after_patience_chance_pct", "stay", "Chance to leave after patience threshold", "Per-check probability to abandon the queue once patience is exhausted.",
 		"float", 50.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("repeat_order_base_interval_sec", "stay", "Base repeat order interval", "Average simulated seconds between order attempts by a seated group.",
-		"float", 90.0, 30.0, 900.0, 10.0, "s", "instant"))
-	params.append(_p("repeat_order_interval_randomness_pct", "stay", "Repeat order interval randomness", "Random variation of the repeat order interval.",
-		"float", 30.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("first_order_delay_sec", "stay", "First order delay", "Delay after seating before the first order request.",
-		"float", 5.0, 5.0, 120.0, 1.0, "s", "instant"))
-	params.append(_p("satisfaction_gain_on_paid_order", "stay", "Satisfaction gain on paid order", "Satisfaction gained by a group when an order is paid.",
-		"float", 0.05, 0.0, 1.0, 0.01, "", "instant"))
 	params.append(_p("patience_check_interval_sec", "stay", "Patience check interval", "How often a group past its patience threshold rolls to leave.",
 		"float", 2.0, 0.5, 10.0, 0.5, "s", "instant"))
 	params.append(_p("happy_departure_satisfaction_threshold", "stay", "Happy departure satisfaction threshold", "Satisfaction at or above this value counts as a happy departure.",
@@ -191,66 +178,6 @@ static func _build_parameters() -> Array[Dictionary]:
 	params.append(_p("vip_capacity", "seating", "VIP booth capacity", "Seats per VIP booth placed in the editor.",
 		"int", 6, 2, 12, 1, "persons", "instant"))
 
-	# --- Service Priority --------------------------------------------------------
-	params.append(_p("wealth_priority_weight_pct", "priority", "Wealth priority weight", "Weight of guest wealth in the waitress task score. Weights are normalized.",
-		"float", 35.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("waiting_priority_weight_pct", "priority", "Waiting time priority weight", "Weight of accumulated waiting time. Weights are normalized.",
-		"float", 30.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("distance_priority_weight_pct", "priority", "Distance priority weight", "Weight of distance to the task. Weights are normalized.",
-		"float", 20.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("task_type_priority_weight_pct", "priority", "Task type / readiness weight", "Weight of task readiness (ready delivery vs order request). Weights are normalized.",
-		"float", 15.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("priority_randomness_influence_pct", "priority", "Priority randomness influence", "Blend between the deterministic score and a random score. 0 = fully deterministic, 1 = fully random.",
-		"float", 70.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("waiting_priority_growth", "priority", "Waiting priority growth", "Growth factor applied to normalized waiting time to prevent starvation.",
-		"float", 1.0, 0.1, 5.0, 0.1, "x", "instant"))
-	params.append(_p("max_wait_compensation", "priority", "Maximum wait compensation", "Cap for the waiting-time compensation multiplier.",
-		"float", 2.0, 1.0, 10.0, 0.1, "x", "instant"))
-	params.append(_p("poor_client_patience_bonus_pct", "priority", "Poor client patience bonus", "Extra waiting priority growth for low-wealth guests.",
-		"float", 20.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("waiting_normalization_sec", "priority", "Waiting normalization time", "Waiting time that maps to a full normalized waiting component.",
-		"float", 240.0, 60.0, 900.0, 10.0, "s", "instant"))
-
-	# --- Bar & Orders ------------------------------------------------------------
-	params.append(_p("base_preparation_time_sec", "bar", "Base preparation time", "Base time a bartender needs to prepare one order.",
-		"float", 20.0, 5.0, 60.0, 1.0, "s", "instant"))
-	params.append(_p("preparation_time_randomness_pct", "bar", "Preparation time randomness", "Random variation of each preparation time.",
-		"float", 15.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("bartender_count", "bar", "Number of bartenders", "Bartenders working in parallel.",
-		"int", 1, 1, 10, 1, "", "instant"))
-	params.append(_p("parallel_slots_per_bartender", "bar", "Parallel slots per bartender", "Orders a single bartender can prepare at the same time.",
-		"int", 1, 1, 5, 1, "", "instant"))
-	params.append(_p("order_value_multiplier", "bar", "Base order value multiplier", "Global multiplier applied to generated order values.",
-		"float", 1.0, 0.1, 5.0, 0.1, "x", "instant"))
-	params.append(_p("order_value_randomness_pct", "bar", "Order value randomness", "Random variation of order values.",
-		"float", 20.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("order_spend_fraction_pct", "bar", "Order spend fraction of budget", "Share of a guest per-person budget used as the base for one order.",
-		"float", 30.0, 5.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("bar_speed_level", "bar", "Bar speed upgrade level", "Bar speed upgrade level reducing preparation time.",
-		"int", 0, 0, 10, 1, "", "instant"))
-	params.append(_p("bar_speed_per_level_pct", "bar", "Bar speed per level", "Preparation time reduction per bar speed level.",
-		"float", 5.0, 0.0, 20.0, 1.0, "%", "instant"))
-	params.append(_p("bar_pickup_delay_sec", "bar", "Direct bar pickup delay", "Time a bar customer takes to pick up a ready order before paying.",
-		"float", 2.0, 0.0, 15.0, 0.5, "s", "instant"))
-
-	# --- Waitresses & Service Upgrades -------------------------------------------
-	params.append(_p("waitress_count", "waitresses", "Number of waitresses", "Global waitress count. Waitresses spawn at the bar and serve tables.",
-		"int", 1, 0, 10, 1, "", "instant"))
-	params.append(_p("pickup_capacity", "waitresses", "Pickup capacity", "How many tables a waitress may visit to collect orders in one trip.",
-		"int", 1, 1, 5, 1, "tables", "instant"))
-	params.append(_p("delivery_capacity", "waitresses", "Delivery capacity", "How many ready orders a waitress may carry in one trip.",
-		"int", 1, 1, 5, 1, "orders", "instant"))
-	params.append(_p("service_experience_level", "waitresses", "Service experience level", "Waitress experience level. Level 2 resumes task selection immediately after returning to the bar.",
-		"int", 1, 1, 5, 1, "", "instant"))
-	params.append(_p("waitress_movement_speed_pct", "waitresses", "Waitress movement speed", "Movement speed multiplier for waitresses.",
-		"float", 100.0, 25.0, 300.0, 5.0, "%", "instant"))
-	params.append(_p("interaction_time_sec", "waitresses", "Interaction time per table", "Time spent taking an order, delivering it or registering it at the bar.",
-		"float", 3.0, 0.5, 15.0, 0.5, "s", "instant"))
-	params.append(_p("service_task_randomness_pct", "waitresses", "Service task randomness", "Additional random jitter applied to waitress task scoring.",
-		"float", 70.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("enable_level2_post_delivery_collection", "waitresses", "Enable Level 2 instant task selection", "When experience is at least 2, the waitress selects her next task immediately after returning to the bar.",
-		"bool", true, false, true, 1.0, "", "instant"))
-
 	# --- DJ & Soundtrack ---------------------------------------------------------
 	params.append(_p("dj_purchased", "dj", "DJ purchased", "Enables the DJ system. While off, no DJ upgrade or soundtrack effects apply.",
 		"bool", false, false, true, 1.0, "", "instant"))
@@ -276,12 +203,14 @@ static func _build_parameters() -> Array[Dictionary]:
 		"float", 1.0, 0.1, 10.0, 0.1, "x", "instant"))
 	params.append(_p("upgrade_cost_growth", "economy", "Upgrade cost growth", "Price growth applied per already owned upgrade of the same type.",
 		"float", 1.25, 1.0, 3.0, 0.05, "x", "instant"))
-	params.append(_p("menu_level", "economy", "Menu level", "Menu upgrade level. Raises order revenue and venue quality.",
+	params.append(_p("menu_level", "economy", "Menu level", "Menu upgrade level. Raises venue quality.",
 		"int", 0, 0, 10, 1, "", "instant"))
-	params.append(_p("menu_budget_influence_pct", "economy", "Menu budget influence", "How much the menu level increases order values.",
-		"float", 10.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("revenue_randomness_pct", "economy", "Revenue randomness", "Random variation applied to paid order values.",
-		"float", 15.0, 0.0, 100.0, 1.0, "%", "instant"))
+	params.append(_p("payment_interval_sec", "economy", "Payment interval", "Seconds between payments for one seated guest. Upgrades reduce it.",
+		"float", 5.0, 0.5, 30.0, 0.5, "s", "instant"))
+	params.append(_p("payment_randomness_pct", "economy", "Payment randomness", "Random variation of each payment around the guest's budget share.",
+		"float", 25.0, 0.0, 100.0, 1.0, "%", "instant"))
+	params.append(_p("payment_value_multiplier", "economy", "Payment value multiplier", "Global multiplier applied to every guest payment.",
+		"float", 1.0, 0.1, 5.0, 0.05, "x", "instant"))
 	params.append(_p("revenue_display_interval_sec", "economy", "Revenue display interval", "How often the economy UI counters refresh.",
 		"float", 1.0, 0.1, 10.0, 0.1, "s", "instant"))
 
@@ -308,15 +237,13 @@ static func _build_parameters() -> Array[Dictionary]:
 		"float", 1.0, 0.25, 3.0, 0.05, "x", "instant"))
 	params.append(_p("guest_speed_px", "navigation", "Guest walking speed", "Base guest movement speed in pixels per simulated second.",
 		"float", 60.0, 10.0, 200.0, 5.0, "px/s", "instant"))
-	params.append(_p("waitress_base_speed_px", "navigation", "Waitress walking speed", "Base waitress movement speed in pixels per simulated second.",
-		"float", 90.0, 20.0, 300.0, 5.0, "px/s", "instant"))
 	params.append(_p("path_recalc_interval_sec", "navigation", "Path recalculation interval", "Minimum interval between path recalculations for a blocked entity.",
 		"float", 1.0, 0.1, 5.0, 0.1, "s", "instant"))
 	params.append(_p("obstacle_clearance_cells", "navigation", "Obstacle clearance", "Extra blocked cells around venue objects. Access points stay walkable.",
 		"int", 1, 0, 3, 1, "cells", "instant"))
 	params.append(_p("entry_walk_cells", "navigation", "Entry walk distance", "Cells a newly arrived group walks inside before looking for a seat.",
 		"int", 4, 0, 10, 1, "cells", "instant"))
-	params.append(_p("route_debug_visualization", "navigation", "Route debug visualization", "Draw guest and waitress routes on the canvas.",
+	params.append(_p("route_debug_visualization", "navigation", "Route debug visualization", "Draw guest routes on the canvas.",
 		"bool", true, false, true, 1.0, "", "instant"))
 	params.append(_p("allow_diagonal_movement", "navigation", "Allow diagonal movement", "Use A* diagonal movement where both orthogonal neighbours are walkable.",
 		"bool", true, false, true, 1.0, "", "instant"))

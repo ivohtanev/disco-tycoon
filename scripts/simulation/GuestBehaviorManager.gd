@@ -2,7 +2,7 @@ class_name GuestBehaviorManager
 extends RefCounted
 
 ## Guest state machine: walking, waiting, ordering, staying and leaving.
-## It only mutates SimulationState and delegates orders to OrderManager.
+## It only mutates SimulationState; seated people pay through EconomyManager.
 ## Groups decide as one entity, but every person walks to its own seat slot
 ## on its own path.
 
@@ -16,19 +16,17 @@ var rng: SimulationRng
 var state: SimulationState
 var layout: LayoutManager
 var logger: DecisionLogger
-var order_manager: OrderManager
 var popularity: PopularityManager
 
 
 func _init(config_manager: ConfigManager, rng_service: SimulationRng, simulation_state: SimulationState,
-		layout_manager: LayoutManager, decision_logger: DecisionLogger, orders: OrderManager,
+		layout_manager: LayoutManager, decision_logger: DecisionLogger,
 		popularity_manager: PopularityManager) -> void:
 	config = config_manager
 	rng = rng_service
 	state = simulation_state
 	layout = layout_manager
 	logger = decision_logger
-	order_manager = orders
 	popularity = popularity_manager
 
 
@@ -70,20 +68,23 @@ func _tick_group(group: GuestGroup, delta: float) -> void:
 
 func _on_reached_seat(group: GuestGroup) -> void:
 	group.position = group.seat_target_position
+	var interval := maxf(0.25, config.get_float("payment_interval_sec"))
 	for member in group.members:
 		if member.seat_slot < 0:
 			continue
 		member.position = member.target_position
 		member.prev_position = member.target_position
 		member.arrived = true
+		# Stagger payments so a full venue does not pay on the same frame.
+		member.payment_timer = interval * GuestMember.hash01(group.id, member.index + 1)
 	group.seated_at = state.sim_time
 	group.next_patience_check = state.sim_time
-	group.next_order_in = config.get_float("first_order_delay_sec")
 	group.state = GuestGroup.State.STANDING_AT_BAR if group.seat_kind == "bar" else GuestGroup.State.SEATED
 	logger.log("guest", "group", group.id, "Guest settled at %s" % group.seat_kind, {
 		"seat": group.seat_object_id,
 		"wait_time": group.total_wait_time,
 		"satisfaction": group.satisfaction,
+		"budget_per_person": group.budget_per_person,
 	})
 
 
@@ -116,46 +117,17 @@ func _tick_waiting(group: GuestGroup, delta: float) -> void:
 
 func _tick_seated(group: GuestGroup, delta: float) -> void:
 	group.stay_remaining = maxf(0.0, group.stay_remaining - delta)
-	if group.stay_remaining <= 0.0:
-		var threshold := config.get_float("happy_departure_satisfaction_threshold")
-		var happy := group.satisfaction >= threshold
-		logger.log("guest", "group", group.id, "Stay complete", {
-			"stay": group.stay_total,
-			"satisfaction": group.satisfaction,
-			"happy": happy,
-		})
-		_start_leaving(group, happy)
+	if group.stay_remaining > 0.0:
 		return
-
-	group.next_order_in -= delta
-	if group.next_order_in > 0.0:
-		return
-	group.next_order_in = _next_order_interval()
-	if group.has_pending_order(state.orders):
-		return
-	if group.remaining_budget < 1.0:
-		return
-
-	var is_repeat := group.times_ordered > 0
-	if is_repeat:
-		var repeat_chance := config.get_float("additional_order_chance_pct") / 100.0
-		if rng.get_stream("orders").randf() >= repeat_chance:
-			return
-	var source := "bar" if group.seat_kind == "bar" else "table"
-	var order := order_manager.create_order(group, source)
-	if order != null:
-		logger.log("guest", "group", group.id, "Guest placed an order", {
-			"order": order.id,
-			"source": source,
-			"times_ordered": group.times_ordered,
-			"remaining_budget": group.remaining_budget,
-		})
-
-
-func _next_order_interval() -> float:
-	var base := config.get_float("repeat_order_base_interval_sec")
-	var randomness := config.get_float("repeat_order_interval_randomness_pct") / 100.0
-	return maxf(5.0, base * (1.0 + rng.get_stream("orders").randf_range(-randomness, randomness)))
+	var threshold := config.get_float("happy_departure_satisfaction_threshold")
+	var happy := group.satisfaction >= threshold
+	logger.log("guest", "group", group.id, "Stay complete", {
+		"stay": group.stay_total,
+		"satisfaction": group.satisfaction,
+		"paid": group.paid_total,
+		"happy": happy,
+	})
+	_start_leaving(group, happy)
 
 
 func _start_leaving(group: GuestGroup, happy: bool) -> void:
@@ -165,7 +137,6 @@ func _start_leaving(group: GuestGroup, happy: bool) -> void:
 			venue_object.remove_group(group.id, group.size)
 		# Keep seat_object_id set while leaving so the table/bar slots stay
 		# reserved until the group is fully gone.
-	order_manager.cancel_group_orders(group, "guest leaving")
 	group.state = GuestGroup.State.LEAVING
 	group.happy_departure = happy
 	_plan_member_exits(group)
@@ -207,7 +178,7 @@ func _finalize_departure(group: GuestGroup) -> void:
 		"happy": group.happy_departure,
 		"satisfaction": group.satisfaction,
 		"budget_left": group.remaining_budget,
-		"orders": group.times_ordered,
+		"paid": group.paid_total,
 		"stay": group.stay_total,
 	})
 	group_departed.emit(group)

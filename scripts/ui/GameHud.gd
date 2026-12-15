@@ -10,6 +10,7 @@ var cash_label: Label
 var popularity_label: Label
 var guests_label: Label
 var clock_label: Label
+var fps_label: Label
 var pause_button: Button
 var speed_button: Button
 var menu_button: Button
@@ -32,6 +33,7 @@ func _ready() -> void:
 	popularity_label = _make_value_label(NeonTheme.MAGENTA, 15)
 	guests_label = _make_value_label(NeonTheme.TEXT, 14)
 	clock_label = _make_value_label(NeonTheme.MUTED, 14)
+	fps_label = _make_value_label(NeonTheme.MUTED, 12)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -79,6 +81,7 @@ func refresh() -> void:
 	popularity_label.text = "POP %.1f" % simulation.state.popularity
 	guests_label.text = "%d guests" % simulation.state.active_persons()
 	clock_label.text = SimulationClock.format_clock(simulation.state.sim_time)
+	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	var running := simulation.is_running()
 	pause_button.text = "Pause" if running else "Resume"
 	pause_button.disabled = not controller.can_start_simulation()

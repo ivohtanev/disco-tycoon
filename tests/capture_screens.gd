@@ -30,7 +30,7 @@ func _initialize() -> void:
 	app._on_cell_clicked(Vector2i(app.layout.width / 2, app.layout.height / 2), 1)
 	app.get_simulation().state.money = 400.0
 	app.buy_upgrade("table")
-	app.buy_upgrade("bar_bartenders")
+	app.buy_upgrade("bar_capacity")
 	app.buy_upgrade("menu_alcohol")
 	for i in 1600:
 		app.get_simulation().clock.step_once()

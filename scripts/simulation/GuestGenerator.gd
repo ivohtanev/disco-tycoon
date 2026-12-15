@@ -140,7 +140,6 @@ func build_group(state: SimulationState, segment: GuestSegment, modifiers: Dicti
 	group.created_at = state.sim_time
 	group.position = Vector2(0.0, 0.0)
 	group.prev_position = group.position
-	group.next_order_in = config.get_float("first_order_delay_sec")
 	_assign_member_segments(group)
 	return group
 

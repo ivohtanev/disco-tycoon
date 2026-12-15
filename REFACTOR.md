@@ -411,6 +411,51 @@ Remaining from this area: per-icon desaturation via shader still needs one
 CanvasItem per guest style (see backlog). The current `Image.adjust_bcs()` path
 is one-time CPU work using the engine image API.
 
+### Step 22 - Payment-only economy (no waitresses, no orders)
+
+Design change: service staff and the order pipeline are gone. Every guest pays
+independently once seated.
+
+- Deleted `Order`, `Waitress`, `OrderManager`, `BarManager`, `WaitressManager`
+  and `ServicePriorityCalculator`.
+- `GuestMember` now owns `remaining_budget`, `paid_total` and `payment_timer`;
+  the group budget is split per person when members are created.
+- `EconomyManager` is the payment system: every seated person pays on
+  `payment_interval_sec` (default 5 s, config-driven), staggered per person.
+  The amount is `remaining_budget / payments_left * random * multiplier`, so a
+  guest spreads their own budget over the rest of their stay: wealthier guests
+  pay more, poorer guests pay less, and the venue budget fills gradually.
+  Payments are aggregated per group per tick for one popup signal.
+- `GuestBehaviorManager` only handles movement, waiting and departure; it
+  initializes payment timers on seating.
+- `SimulationController` wires no order/bar/waitress managers; `SimulationState`
+  no longer stores orders or waitresses.
+- `Metrics`, telemetry, stats, inspector, developer toolbar and venue canvas
+  were pruned to the new model.
+- Config schema: removed the priority/bar-preparation/waitress parameters and
+  added `payment_interval_sec`, `payment_randomness_pct`,
+  `payment_value_multiplier`. The default config was regenerated (82 params).
+- Upgrade catalog: bar line reduced to capacity; service line is now
+  `service_interval`, `service_value`, `service_regulars`. Several upgrades
+  compose into the payment parameters through
+  `GameProgression._recompute_payment_modifiers()`.
+
+Tests were updated accordingly: developer 1283, game 239, animation 293.
+
+### Step 23 - Floating payment text and FPS
+
+- Payment popups are now plain `Label` nodes with no outline or background,
+  animated by a `Tween`: pop to 1.4x with `TRANS_BACK/EASE_OUT`, settle, float
+  up 40 px with `TRANS_CUBIC`, fade in the last third, then `queue_free()`.
+  A cap of 24 live popups and a deterministic X jitter keep the screen
+  readable. The custom `RevenuePopup` class was deleted.
+- The `x2 x3 ...` group badge is gone; groups are read from the individual
+  seated icons instead.
+- FPS counters were added to the game HUD and the developer toolbar using
+  `Engine.get_frames_per_second()`.
+
+Tests: all suites green.
+
 ## Deliberately kept (engine alternative rejected)
 
 The engine alternative exists but adopting it would lose determinism, the

@@ -31,6 +31,7 @@ var time_label: Label
 var money_label: Label
 var popularity_label: Label
 var guests_label: Label
+var fps_label: Label
 var run_label: Label
 var seed_spin: SpinBox
 var speed_spin: SpinBox
@@ -144,6 +145,9 @@ func _build_toolbar() -> void:
 	guests_label = _make_label("0 grp / 0 ppl")
 	guests_label.custom_minimum_size = Vector2(104, 0)
 	toolbar_row.add_child(guests_label)
+	fps_label = _make_label("0 FPS")
+	fps_label.custom_minimum_size = Vector2(64, 0)
+	toolbar_row.add_child(fps_label)
 
 
 func _make_button(text: String, tooltip: String, callback: Callable) -> Button:
@@ -178,6 +182,7 @@ func _refresh_toolbar() -> void:
 	popularity_label.text = "Pop %.2f" % simulation.state.popularity
 	guests_label.text = "%d grp / %d ppl" % [
 		simulation.state.active_groups().size(), simulation.state.active_persons()]
+	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 
 
 func _on_start() -> void:
@@ -477,8 +482,6 @@ func _on_clear_layout() -> void:
 
 func _on_layout_committed() -> void:
 	config.set_layout_snapshot(layout.to_dict())
-	if simulation != null and simulation.waitress_manager != null:
-		simulation.waitress_manager.sync_waitresses()
 	if simulation != null and simulation.progression != null:
 		simulation.progression.sync_from_layout()
 	if upgrades_panel != null:
@@ -502,12 +505,6 @@ func _select_at(cell: Vector2i) -> void:
 		_set_status("Selected %s #%d." % [venue_object.type_name(), venue_object.id])
 		return
 	if simulation != null:
-		for raw_waitress in simulation.state.waitresses.values():
-			var waitress: Waitress = raw_waitress
-			if Vector2i(waitress.position.floor()) == cell:
-				set_selection("waitress", waitress.id)
-				_set_status("Selected waitress #%d." % waitress.id)
-				return
 		for raw_group in simulation.state.groups.values():
 			var group: GuestGroup = raw_group
 			if not group.is_inside():

@@ -53,13 +53,11 @@ var seated_at: float = -1.0
 var wait_started_at: float = -1.0
 var total_wait_time: float = 0.0
 var next_patience_check: float = 0.0
-var active_orders: Array[int] = []
-var next_order_in: float = 0.0
-var times_ordered: int = 0
 var happy_departure: bool = true
 var special: bool = false
 var last_decision: Dictionary = {}
 var is_shared_table: bool = false
+var paid_total: float = 0.0
 
 # Rendering and movement (positions are expressed in navigation cells).
 var position: Vector2 = Vector2.ZERO
@@ -84,6 +82,7 @@ func ensure_members(default_segment_id: String = "") -> void:
 	var previous := members.duplicate()
 	members.clear()
 	var fallback := default_segment_id if not default_segment_id.is_empty() else segment_id
+	var per_person_budget := remaining_budget / float(maxi(1, size))
 	for i in size:
 		var member: GuestMember = previous[i] if i < previous.size() else GuestMember.new()
 		member.index = i
@@ -92,6 +91,8 @@ func ensure_members(default_segment_id: String = "") -> void:
 		if member.position == Vector2.ZERO:
 			member.position = position
 			member.prev_position = position
+		if member.remaining_budget <= 0.0:
+			member.remaining_budget = per_person_budget
 		members.append(member)
 
 
@@ -136,21 +137,3 @@ func is_waiting() -> bool:
 
 func is_seated() -> bool:
 	return state == State.SEATED or state == State.STANDING_AT_BAR
-
-
-func has_pending_order(orders: Dictionary) -> bool:
-	for order_id in active_orders:
-		if orders.has(order_id):
-			var order: Order = orders[order_id]
-			if order.is_open():
-				return true
-	return false
-
-
-func cancel_all_orders(orders: Dictionary) -> void:
-	for order_id in active_orders:
-		if orders.has(order_id):
-			var order: Order = orders[order_id]
-			if order.is_open():
-				order.state = Order.State.CANCELLED
-	active_orders.clear()

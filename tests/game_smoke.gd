@@ -27,7 +27,6 @@ func _initialize() -> void:
 	_check(progression != null, "progression is created")
 	_check(app.layout.objects.is_empty(), "a new game starts with an empty venue")
 	_check(app.placing_bar, "the game waits for the bar placement")
-	_check(simulation.state.waitresses.is_empty(), "no waitress before the first table")
 
 	# Invalid placement is rejected (outside the venue is not clickable, so
 	# cover the entrance cell with the bar footprint).
@@ -44,20 +43,26 @@ func _initialize() -> void:
 		simulation.state.sim_time, simulation.state.active_groups().size(),
 		simulation.state.total_revenue])
 	_check(simulation.state.total_revenue > 0.0, "bar guests generate revenue")
+	_check(simulation.state.counter(Metrics.PAYMENTS_MADE) > 0.0, "seated people pay on the interval")
 
-	# Buy the first table: it unlocks the service and the first waitress.
+	# Buy the first table: it unlocks the payment upgrades.
 	simulation.state.money = 500.0
 	var table_result := app.buy_upgrade("table")
 	_check(bool(table_result.get("ok", false)), "a table can be bought in game mode")
 	_check(app.layout.objects_of_type(VenueObject.Type.TABLE).size() == 1, "the table is placed")
-	_check(simulation.state.waitresses.size() == 1, "the first table brings the first waitress")
-	_check(progression.is_unlocked("service_pickup"), "the table unlocks service upgrades")
+	_check(progression.is_unlocked("service_interval"), "the table unlocks payment upgrades")
 
-	# Stat upgrade: bartenders.
-	var before := app.config.get_int("bartender_count")
-	var bar_result := app.buy_upgrade("bar_bartenders")
+	# Stat upgrade: bar capacity.
+	var before := app.config.get_int("bar_standing_capacity")
+	var bar_result := app.buy_upgrade("bar_capacity")
 	_check(bool(bar_result.get("ok", false)), "a bar upgrade can be bought")
-	_check(app.config.get_int("bartender_count") == before + 1, "the bartender upgrade reaches the config")
+	_check(app.config.get_int("bar_standing_capacity") == before + 4, "the bar upgrade reaches the config")
+
+	# Payment speed upgrade shortens the payment interval.
+	var interval_before := app.config.get_float("payment_interval_sec")
+	var interval_result := app.buy_upgrade("service_interval")
+	_check(bool(interval_result.get("ok", false)), "a payment upgrade can be bought")
+	_check(app.config.get_float("payment_interval_sec") < interval_before, "the payment interval is reduced")
 
 	# DJ subcategories stay locked until the DJ booth exists.
 	_check(not progression.is_unlocked("dj_sound"), "DJ upgrades are locked before the DJ booth")

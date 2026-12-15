@@ -22,7 +22,7 @@ func _initialize() -> void:
 		"test_stay_by_wealth",
 		"test_bar_overflow_leaves",
 		"test_bar_standing_positions",
-		"test_revenue_markers",
+		"test_payment_signal",
 		"test_progression_upgrades",
 		"test_dj_unlock",
 		"test_special_guest",
@@ -31,13 +31,7 @@ func _initialize() -> void:
 		"test_shared_table",
 		"test_seat_selection_randomness",
 		"test_vip_refusal",
-		"test_service_priority",
 		"test_patience_ranges",
-		"test_service_unlock",
-		"test_service_level_1_full_flow",
-		"test_service_level_2",
-		"test_pickup_vs_delivery_capacity",
-		"test_multiple_bartenders",
 		"test_pathfinding_and_blocked",
 		"test_popularity_feedback",
 		"test_repeatability",
@@ -143,52 +137,6 @@ func step_simulation(sim: SimulationController, ticks: int) -> void:
 		sim.clock.step_once()
 
 
-func make_order(state: SimulationState, group: GuestGroup, object_id: int, order_state: int,
-		value: float = 20.0) -> Order:
-	var order := Order.new()
-	order.id = state.next_order_id
-	state.next_order_id += 1
-	order.group_id = group.id
-	order.object_id = object_id
-	order.source = "table"
-	order.value = value
-	order.state = order_state
-	order.created_at = state.sim_time
-	state.orders[order.id] = order
-	group.active_orders.append(order.id)
-	return order
-
-
-func _revenue_markers(state: SimulationState, group_id: int) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for marker in state.markers:
-		if str(marker.get("style", "")) == "revenue" and int(marker.get("group_id", -1)) == group_id:
-			result.append(marker)
-	return result
-
-
-func make_service_harness(config: ConfigManager, layout: LayoutManager) -> Dictionary:
-	var state := SimulationState.new()
-	var rng := SimulationRng.new(config.get_int("random_seed"))
-	var logger := DecisionLogger.new(config)
-	var economy := EconomyManager.new(config, rng, state, logger)
-	var orders := OrderManager.new(config, rng, state, economy, logger)
-	var bar := BarManager.new(config, rng, state, economy, logger)
-	orders.set_bar_manager(bar)
-	var waitresses := WaitressManager.new(config, rng, state, layout, logger, orders, bar, economy)
-	return {
-		"state": state,
-		"rng": rng,
-		"logger": logger,
-		"economy": economy,
-		"orders": orders,
-		"bar": bar,
-		"waitresses": waitresses,
-	}
-
-
-# --- 0. Config / schema consistency -----------------------------------------
-
 func test_default_config_completeness() -> void:
 	var config := make_config()
 	var json_text := FileAccess.get_file_as_string(DEFAULT_CONFIG)
@@ -226,25 +174,15 @@ func test_initial_start_with_bar_only() -> void:
 	var layout := LayoutManager.new(config)
 	layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))
 	var sim := SimulationController.new(config, layout)
-	sim.waitress_manager.sync_waitresses()
 	check(not layout.has_ordinary_table(), "bar-only layout has no ordinary table")
-	check(sim.waitress_manager.service_unlocked(), "the bar activates the waitress service")
-	check_eq(sim.state.waitresses.size(), 1, "one waitress spawns from the start")
-	var waitress: Waitress = sim.state.waitresses.values()[0]
-	var bar: VenueObject = layout.get_bar()
-	check(waitress.idle_cell != Vector2i(-1, -1), "the starting waitress gets a staff spot")
-	check(layout.venue_grid.is_walkable(waitress.idle_cell), "the staff spot is walkable")
-	check(not bar.access_points.has(waitress.idle_cell),
-		"the starting waitress idles outside the guest ring")
 
 	var result := sim.start()
 	check(bool(result.get("ok", false)), "simulation starts with a bar")
 	step_simulation(sim, 2400)
 	check_gt(sim.state.counter(Metrics.ARRIVALS), 0.0, "guests arrive at the bar-only venue")
 	check_gt(sim.state.counter(Metrics.BAR_ASSIGNMENTS), 0.0, "guests stand at the bar")
-	check_gt(sim.state.counter(Metrics.ORDERS_CREATED), 0.0, "bar guests place orders")
-	check_gt(sim.state.counter(Metrics.BAR_ORDERS_PAID), 0.0, "direct bar orders are paid")
-	check_eq(sim.state.waitresses.size(), 1, "the bar-only venue keeps its waitress")
+	check_gt(sim.state.counter(Metrics.PAYMENTS_MADE), 0.0, "standing guests pay their tab")
+	check_gt(sim.state.total_revenue, 0.0, "payments fill the venue budget")
 	check_gt(sim.state.counter(Metrics.LEFT_NO_CAPACITY), 0.0,
 		"guests leave when the bar is full and no tables exist")
 
@@ -348,39 +286,68 @@ func test_bar_standing_positions() -> void:
 	check_eq(spots.size(), groups.size(), "the groups form a ring of distinct bar spots")
 
 
-# --- 1d. Revenue popups appear above the paying group ------------------------
+# --- 1d. Independent per-person payments -------------------------------------
 
-func test_revenue_markers() -> void:
+func test_payment_signal() -> void:
 	var config := make_config()
+	config.set_value("payment_interval_sec", 5.0)
+	config.set_value("payment_randomness_pct", 0.0)
 	var layout := LayoutManager.new(config)
 	layout.with_starting_layout()
 	var sim := SimulationController.new(config, layout)
-	var bar: VenueObject = layout.get_bar()
-	var group := make_group(config, sim.state, layout, "poor", 3)
+	var group := make_group(config, sim.state, layout, "medium", 3)
 	sim.state.groups[group.id] = group
 	sim.seating_manager.assign_seat(group)
 	check_eq(group.seat_kind, "bar", "the paying group stands at the bar")
+	sim.guest_behavior._on_reached_seat(group)
+	check(group.is_seated(), "the group is seated")
+	check_eq(group.members.size(), 3, "every person pays separately")
 
-	var first := make_order(sim.state, group, bar.id, Order.State.READY, 12.0)
-	var first_amount := sim.economy_manager.pay_order(first, group, "test payment")
-	check_gt(first_amount, 0.0, "the order is paid")
-	var markers := _revenue_markers(sim.state, group.id)
-	check_eq(markers.size(), 1, "one revenue popup appears per payer")
-	check_eq(str(markers[0]["style"]), "revenue", "the popup is a revenue popup")
-	check(str(markers[0]["text"]).begins_with("+$"), "the popup shows a cash amount")
-	check_eq(markers[0]["position"], group.position, "the popup sits above the paying group")
+	var payments: Array[Dictionary] = []
+	sim.economy_manager.payment_made.connect(func(group_id: int, position: Vector2, amount: float) -> void:
+		payments.append({"group": group_id, "position": position, "amount": amount})
+	)
+	for member in group.members:
+		member.payment_timer = 5.0
+	var money_before := sim.state.money
+	sim.economy_manager.tick(4.9)
+	check(payments.is_empty(), "no payment before the interval elapses")
+	sim.economy_manager.tick(0.2)
+	check_eq(payments.size(), 1, "one popup per group per tick")
+	check_gt(float(payments[0]["amount"]), 0.0, "the group pays a positive amount")
+	check_approx(sim.state.money, money_before + float(payments[0]["amount"]), 0.0001,
+		"the payment reaches the venue budget")
+	var paid_members := 0
+	for member in group.members:
+		if member.paid_total > 0.0:
+			paid_members += 1
+	check_eq(paid_members, 3, "every person paid something")
+	config.set_value("payment_interval_sec", 2.0)
+	check_approx(sim.economy_manager.payment_interval(), 2.0, 0.0001,
+		"the payment interval follows the config, not a hardcoded five seconds")
 
-	var second := make_order(sim.state, group, bar.id, Order.State.READY, 8.0)
-	var second_amount := sim.economy_manager.pay_order(second, group, "test payment")
-	var merged := _revenue_markers(sim.state, group.id)
-	check_eq(merged.size(), 1, "a fast second payment merges into the same popup")
-	check_approx(float(merged[0]["amount"]), first_amount + second_amount, 0.0001,
-		"the merged popup shows the total paid")
-	check_eq(str(merged[0]["text"]), "+$%.2f" % float(merged[0]["amount"]),
-		"the merged popup text matches its total")
-
-	sim.state.tick_markers(config.get_float("feedback_marker_duration_sec") + 1.0)
-	check(_revenue_markers(sim.state, group.id).is_empty(), "the revenue popup expires")
+	# Richer guests pay more per interval than poorer ones.
+	group.state = GuestGroup.State.LEAVING
+	var poor := make_group(config, sim.state, layout, "poor", 1)
+	sim.state.groups[poor.id] = poor
+	poor.ensure_members()
+	poor.state = GuestGroup.State.SEATED
+	poor.stay_remaining = 300.0
+	poor.members[0].payment_timer = 0.0
+	payments.clear()
+	sim.economy_manager.tick(5.0)
+	var poor_amount := float(payments[0]["amount"]) if not payments.is_empty() else 0.0
+	poor.state = GuestGroup.State.LEAVING
+	var rich := make_group(config, sim.state, layout, "wealthy", 1)
+	sim.state.groups[rich.id] = rich
+	rich.ensure_members()
+	rich.state = GuestGroup.State.SEATED
+	rich.stay_remaining = 300.0
+	rich.members[0].payment_timer = 0.0
+	payments.clear()
+	sim.economy_manager.tick(5.0)
+	var rich_amount := float(payments[0]["amount"]) if not payments.is_empty() else 0.0
+	check_gt(rich_amount, poor_amount, "richer guests pay more per interval")
 
 
 # --- 1e. Progression upgrades ------------------------------------------------
@@ -394,7 +361,8 @@ func test_progression_upgrades() -> void:
 	var bar: VenueObject = layout.get_bar()
 	check(bar != null, "the starting object is the bar")
 	check_eq(bar.cell, layout.centered_bar_cell(), "the starting bar is centered")
-	check_eq(sim.state.waitresses.size(), 1, "the new run starts with a waitress at the bar")
+	check_approx(config.get_float("payment_interval_sec"), 5.0, 0.0001,
+		"the new run starts with a five second payment interval")
 
 	var table_info := sim.progression.get_upgrade("table")
 	check(table_info.has("cost"), "the table upgrade exposes a price")
@@ -705,82 +673,6 @@ func test_vip_refusal() -> void:
 
 # --- 9. Service priority ----------------------------------------------------
 
-func test_service_priority() -> void:
-	var config := make_config()
-	config.set_value("priority_randomness_influence_pct", 0.0)
-	config.set_value("service_task_randomness_pct", 0.0)
-	var rng := SimulationRng.new(2020)
-	var calc := ServicePriorityCalculator.new(config, rng)
-	var weights := calc.normalized_weights()
-	var total := 0.0
-	for key in weights.keys():
-		total += float(weights[key])
-	check_approx(total, 1.0, 0.0001, "priority weights are normalized")
-	var state := SimulationState.new()
-	var layout := LayoutManager.new(config)
-
-	var poor_group := make_group(config, state, layout, "poor", 1)
-	var rich_group := make_group(config, state, layout, "vip_special", 1)
-	var poor_order := make_order(state, poor_group, 1, Order.State.REQUESTED)
-	var rich_order := make_order(state, rich_group, 1, Order.State.REQUESTED)
-	var task_base := {"task_type": "order_request", "path_length": 4, "max_distance": 40}
-	var poor_task := task_base.duplicate()
-	poor_task["order"] = poor_order
-	poor_task["group"] = poor_group
-	var rich_task := task_base.duplicate()
-	rich_task["order"] = rich_order
-	rich_task["group"] = rich_group
-	var poor_score := calc.score_task(poor_task, 0.0)
-	var rich_score := calc.score_task(rich_task, 0.0)
-	check_gt(float(rich_score["deterministic"]), float(poor_score["deterministic"]),
-		"wealth raises the deterministic priority score")
-
-	var waiting_calc := ServicePriorityCalculator.new(config, SimulationRng.new(2020))
-	var old_order := rich_order
-	old_order.created_at = 0.0
-	var fresh_task := task_base.duplicate()
-	var fresh_order := make_order(state, rich_group, 1, Order.State.REQUESTED)
-	fresh_order.created_at = 120.0
-	fresh_task["order"] = fresh_order
-	fresh_task["group"] = rich_group
-	var old_task := task_base.duplicate()
-	old_task["order"] = old_order
-	old_task["group"] = rich_group
-	var old_score := waiting_calc.score_task(old_task, 120.0)
-	var fresh_score := waiting_calc.score_task(fresh_task, 120.0)
-	check_gt(float(old_score["deterministic"]), float(fresh_score["deterministic"]),
-		"waiting time compensates and raises priority")
-
-	var distance_calc := ServicePriorityCalculator.new(config, SimulationRng.new(2020))
-	var near_task := task_base.duplicate()
-	near_task["order"] = rich_order
-	near_task["group"] = rich_group
-	near_task["path_length"] = 2
-	var far_task := task_base.duplicate()
-	far_task["order"] = rich_order
-	far_task["group"] = rich_group
-	far_task["path_length"] = 38
-	var near_score := distance_calc.score_task(near_task, 0.0)
-	var far_score := distance_calc.score_task(far_task, 0.0)
-	check_gt(float(near_score["deterministic"]), float(far_score["deterministic"]),
-		"distance lowers the deterministic priority score")
-
-	config.set_value("priority_randomness_influence_pct", 100.0)
-	config.set_value("service_task_randomness_pct", 0.0)
-	var random_calc := ServicePriorityCalculator.new(config, SimulationRng.new(5150))
-	var unique_finals: Dictionary = {}
-	for _i in 12:
-		var result := random_calc.score_task(near_task, 0.0)
-		unique_finals[snappedf(float(result["final"]), 0.0001)] = true
-		check(result.has("deterministic") and result.has("random"),
-			"priority result exposes deterministic and random components")
-	check_gt(unique_finals.size(), 1, "100% randomness produces varying final scores")
-	check_gt(float(config.get_float("priority_randomness_influence_pct")), 0.0,
-		"priority randomness is exposed as a tunable parameter")
-
-
-# --- 10. Patience -----------------------------------------------------------
-
 func test_patience_ranges() -> void:
 	var config := make_config()
 	config.set_value("waiting_time_randomness_pct", 0.0)
@@ -810,359 +702,6 @@ func test_patience_ranges() -> void:
 
 
 # --- 11. Service unlock -----------------------------------------------------
-
-func test_service_unlock() -> void:
-	var config := make_config()
-	var layout := LayoutManager.new(config)
-	layout.add_object(VenueObject.Type.TABLE, Vector2i(12, 6))
-	var sim := SimulationController.new(config, layout)
-	sim.waitress_manager.sync_waitresses()
-	check(sim.state.waitresses.is_empty(), "a table without a bar does not spawn a waitress")
-	check(not sim.waitress_manager.service_unlocked(), "service requires a bar")
-
-	var bar: VenueObject = layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))["object"]
-	sim.waitress_manager.sync_waitresses()
-	check_eq(sim.state.waitresses.size(), 1, "the bar spawns a waitress from the start")
-	check(sim.waitress_manager.service_unlocked(), "service unlocks with a bar")
-	var waitress: Waitress = sim.state.waitresses.values()[0]
-	check(waitress.idle_cell != Vector2i(-1, -1) and layout.venue_grid.is_walkable(waitress.idle_cell),
-		"the waitress idles on a walkable staff spot")
-	check(not bar.access_points.has(waitress.idle_cell), "the staff spot stays outside the guest ring")
-
-	layout.add_object(VenueObject.Type.VIP, Vector2i(20, 6))
-	sim.waitress_manager.sync_waitresses()
-	check_eq(sim.state.waitresses.size(), 1, "VIP booths do not spawn extra waitresses")
-	config.set_value("waitress_count", 2)
-	sim.waitress_manager.sync_waitresses()
-	check_eq(sim.state.waitresses.size(), 2, "live waitress count adds a second waitress")
-	config.set_value("waitress_count", 0)
-	sim.waitress_manager.sync_waitresses()
-	check(sim.state.waitresses.is_empty(), "waitress count can be reduced to zero")
-	config.set_value("waitress_count", 1)
-	sim.waitress_manager.sync_waitresses()
-	layout.remove_object(bar.id)
-	sim.waitress_manager.sync_waitresses()
-	check(sim.state.waitresses.is_empty(), "removing the bar releases the waitresses")
-	check(not sim.waitress_manager.service_unlocked(), "service deactivates without a bar")
-
-
-# --- 12. Service Level 1 full flow ------------------------------------------
-
-func test_service_level_1_full_flow() -> void:
-	var config := make_config(100.0)
-	config.set_value("base_arrival_attempt_rate", 6.0)
-	config.set_value("base_visit_probability_pct", 100.0)
-	config.set_value("arrival_randomness_pct", 0.0)
-	config.set_value("first_order_delay_sec", 5.0)
-	config.set_value("base_preparation_time_sec", 5.0)
-	config.set_value("preparation_time_randomness_pct", 0.0)
-	config.set_value("bar_standing_capacity", 1)
-	config.set_value("shared_table_chance_pct", 100.0)
-	var layout := LayoutManager.new(config)
-	layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))
-	layout.add_object(VenueObject.Type.TABLE, Vector2i(13, 5))
-	layout.add_object(VenueObject.Type.TABLE, Vector2i(18, 5))
-	layout.add_object(VenueObject.Type.TABLE, Vector2i(13, 11))
-	var sim := SimulationController.new(config, layout)
-	sim.start()
-	step_simulation(sim, 3600)
-	var table_delivered := false
-	var table_paid := false
-	var max_state := 0
-	for raw_order in sim.state.orders.values():
-		var order: Order = raw_order
-		if order.source != "table":
-			continue
-		max_state = maxi(max_state, order.state)
-		if order.state == Order.State.DELIVERED or order.state == Order.State.PAID:
-			table_delivered = true
-		if order.state == Order.State.PAID:
-			table_paid = true
-	check(table_delivered, "waitress delivers at least one table order")
-	check(table_paid, "delivered table order is paid through the waitress")
-	check_gt(sim.state.counter(Metrics.ORDERS_DELIVERED), 0.0, "delivery counter increments")
-	check_gt(sim.state.counter(Metrics.ORDERS_PAID), 0.0, "paid counter increments")
-	check_gt(sim.state.counter(Metrics.PREP_TIME_SUM), 0.0, "preparation time is measured")
-	check_eq(sim.state.waitresses.size(), 1, "one waitress completes the flow")
-	check(max_state >= Order.State.PAID, "table order reaches the paid state")
-
-
-# --- 13. Service Experience Level 2 -----------------------------------------
-
-func _make_level2_scene(level: int) -> Dictionary:
-	var config := make_config(50.0)
-	config.set_value("service_experience_level", level)
-	config.set_value("enable_level2_post_delivery_collection", true)
-	config.set_value("interaction_time_sec", 0.5)
-	var layout := LayoutManager.new(config)
-	layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))
-	var table_one: VenueObject = layout.add_object(VenueObject.Type.TABLE, Vector2i(12, 5))["object"]
-	var table_two: VenueObject = layout.add_object(VenueObject.Type.TABLE, Vector2i(18, 5))["object"]
-	var harness := make_service_harness(config, layout)
-	var state: SimulationState = harness["state"]
-	var group_a := make_group(config, state, layout, "medium", 2)
-	group_a.state = GuestGroup.State.SEATED
-	group_a.seat_object_id = table_one.id
-	group_a.seat_kind = "table"
-	state.groups[group_a.id] = group_a
-	table_one.add_group(group_a.id, group_a.size)
-	var group_b := make_group(config, state, layout, "medium", 2)
-	group_b.state = GuestGroup.State.SEATED
-	group_b.seat_object_id = table_two.id
-	group_b.seat_kind = "table"
-	state.groups[group_b.id] = group_b
-	table_two.add_group(group_b.id, group_b.size)
-	harness["table_one"] = table_one
-	harness["table_two"] = table_two
-	harness["group_a"] = group_a
-	harness["group_b"] = group_b
-	var order_one := make_order(state, group_a, table_one.id, Order.State.PICKED_UP, 20.0)
-	order_one.waitress_id = 1
-	var order_two := make_order(state, group_b, table_two.id, Order.State.REQUESTED, 20.0)
-	harness["order_one"] = order_one
-	harness["order_two"] = order_two
-	return harness
-
-
-func _make_waitress(harness: Dictionary, table: VenueObject, carrying: Array[int]) -> Waitress:
-	var state: SimulationState = harness["state"]
-	var waitress := Waitress.new()
-	waitress.id = 1
-	waitress.state = Waitress.State.DELIVER_BATCH
-	waitress.position = Vector2(table.access_points[0]) + Vector2(0.5, 0.5)
-	waitress.prev_position = waitress.position
-	waitress.target_object_id = table.id
-	waitress.target_order_id = carrying[0] if not carrying.is_empty() else -1
-	var typed_carrying: Array[int] = []
-	for id in carrying:
-		typed_carrying.append(int(id))
-	waitress.carrying = typed_carrying
-	state.waitresses[waitress.id] = waitress
-	return waitress
-
-
-func test_service_level_2() -> void:
-	var harness := _make_level2_scene(2)
-	var waitress := _make_waitress(harness, harness["table_one"], [harness["order_one"].id])
-	var manager: WaitressManager = harness["waitresses"]
-	manager._tick_delivery(waitress, 0.25)
-	check(waitress.carrying.is_empty(), "level 2 delivers the current batch")
-	check_eq(waitress.state, Waitress.State.WALK_TO_BAR, "the waitress returns to the bar after delivery")
-	check_eq(waitress.bar_task_mode, "home", "the return trip is a home trip")
-	manager._on_reached_bar(waitress)
-	check_eq(waitress.state, Waitress.State.IDLE, "level 2 idles at the bar after delivery")
-	check_approx(waitress.timer, 0.0, 0.0001, "level 2 selects the next task immediately at the bar")
-
-	# While carrying an undelivered order the waitress must keep delivering.
-	var harness_busy := _make_level2_scene(2)
-	var table_two: VenueObject = harness_busy["table_two"]
-	var order_three := make_order(harness_busy["state"], harness_busy["group_b"], table_two.id,
-		Order.State.PICKED_UP, 15.0)
-	order_three.waitress_id = 1
-	var waitress_busy := _make_waitress(harness_busy, harness_busy["table_one"],
-		[harness_busy["order_one"].id, order_three.id])
-	var manager_busy: WaitressManager = harness_busy["waitresses"]
-	manager_busy._tick_delivery(waitress_busy, 0.25)
-	check_eq(waitress_busy.state, Waitress.State.DELIVER_BATCH,
-		"level 2 does not collect while undelivered orders remain")
-	check_eq(waitress_busy.target_order_id, order_three.id,
-		"level 2 continues with the next carried delivery")
-
-	var harness_level1 := _make_level2_scene(1)
-	var waitress_level1 := _make_waitress(harness_level1, harness_level1["table_one"],
-		[harness_level1["order_one"].id])
-	var manager_level1: WaitressManager = harness_level1["waitresses"]
-	manager_level1._tick_delivery(waitress_level1, 0.25)
-	check_eq(waitress_level1.state, Waitress.State.WALK_TO_BAR,
-		"level 1 also returns to the bar after delivering the batch")
-	manager_level1._on_reached_bar(waitress_level1)
-	check_eq(waitress_level1.state, Waitress.State.IDLE, "level 1 idles at the bar")
-	check_gt(waitress_level1.timer, 0.0, "level 1 waits before selecting the next task")
-
-
-# --- 14. Pickup vs delivery capacity ----------------------------------------
-
-func test_pickup_vs_delivery_capacity() -> void:
-	var config := make_config(50.0)
-	var layout := LayoutManager.new(config)
-	layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))
-	var table: VenueObject = layout.add_object(VenueObject.Type.TABLE, Vector2i(12, 5))["object"]
-	layout.add_object(VenueObject.Type.TABLE, Vector2i(18, 5))
-	var harness := make_service_harness(config, layout)
-	var state: SimulationState = harness["state"]
-	var group := make_group(config, state, layout, "medium", 2)
-	group.state = GuestGroup.State.SEATED
-	group.seat_object_id = table.id
-	group.seat_kind = "table"
-	state.groups[group.id] = group
-	table.add_group(group.id, group.size)
-
-	config.set_value("pickup_capacity", 1)
-	config.set_value("delivery_capacity", 4)
-	var orders: Array[Order] = []
-	for _i in 4:
-		orders.append(make_order(state, group, table.id, Order.State.READY, 10.0))
-	var waitress := Waitress.new()
-	waitress.id = 1
-	waitress.state = Waitress.State.PICKUP_BATCH
-	for order in orders:
-		order.waitress_id = waitress.id
-		waitress.waiting_order_ids.append(order.id)
-	state.waitresses[waitress.id] = waitress
-	var manager: WaitressManager = harness["waitresses"]
-	manager._finish_pickup(waitress)
-	check_eq(waitress.carrying.size(), 4, "delivery capacity is independent from pickup capacity")
-
-	config.set_value("pickup_capacity", 5)
-	config.set_value("delivery_capacity", 2)
-	layout.reset_occupancy()
-	var harness_two := make_service_harness(config, layout)
-	var state_two: SimulationState = harness_two["state"]
-	var group_two := make_group(config, state_two, layout, "medium", 2)
-	group_two.state = GuestGroup.State.SEATED
-	group_two.seat_object_id = table.id
-	group_two.seat_kind = "table"
-	state_two.groups[group_two.id] = group_two
-	table.add_group(group_two.id, group_two.size)
-	var waitress_two := Waitress.new()
-	waitress_two.id = 1
-	waitress_two.state = Waitress.State.PICKUP_BATCH
-	for _i in 4:
-		var order := make_order(state_two, group_two, table.id, Order.State.READY, 10.0)
-		order.waitress_id = waitress_two.id
-		waitress_two.waiting_order_ids.append(order.id)
-	state_two.waitresses[waitress_two.id] = waitress_two
-	var manager_two: WaitressManager = harness_two["waitresses"]
-	manager_two._finish_pickup(waitress_two)
-	check_eq(waitress_two.carrying.size(), 2, "changing pickup capacity does not change delivery capacity")
-
-	# Pickup capacity controls how many table orders are collected per trip.
-	layout.reset_occupancy()
-	var pickup_harness := make_service_harness(config, layout)
-	var pickup_state: SimulationState = pickup_harness["state"]
-	var pickup_table_a: VenueObject = layout.find_object(table.id)
-	var pickup_table_b: VenueObject = layout.objects_of_type(VenueObject.Type.TABLE)[1]
-	var group_a := make_group(config, pickup_state, layout, "medium", 2)
-	group_a.state = GuestGroup.State.SEATED
-	group_a.seat_object_id = pickup_table_a.id
-	group_a.seat_kind = "table"
-	pickup_state.groups[group_a.id] = group_a
-	pickup_table_a.add_group(group_a.id, group_a.size)
-	var group_b := make_group(config, pickup_state, layout, "medium", 2)
-	group_b.state = GuestGroup.State.SEATED
-	group_b.seat_object_id = pickup_table_b.id
-	group_b.seat_kind = "table"
-	pickup_state.groups[group_b.id] = group_b
-	pickup_table_b.add_group(group_b.id, group_b.size)
-	var order_a := make_order(pickup_state, group_a, pickup_table_a.id, Order.State.REQUESTED, 10.0)
-	order_a.waitress_id = 1
-	var order_b := make_order(pickup_state, group_b, pickup_table_b.id, Order.State.REQUESTED, 10.0)
-	var pickup_waitress := Waitress.new()
-	pickup_waitress.id = 1
-	pickup_waitress.state = Waitress.State.TAKE_ORDER
-	pickup_waitress.target_order_id = order_a.id
-	pickup_waitress.target_object_id = pickup_table_a.id
-	pickup_waitress.position = Vector2(pickup_table_a.access_points[0]) + Vector2(0.5, 0.5)
-	pickup_state.waitresses[pickup_waitress.id] = pickup_waitress
-	config.set_value("pickup_capacity", 3)
-	config.set_value("delivery_capacity", 1)
-	var pickup_manager: WaitressManager = pickup_harness["waitresses"]
-	pickup_manager._finish_taking_order(pickup_waitress)
-	check_eq(pickup_waitress.state, Waitress.State.WALK_TO_TABLE,
-		"pickup capacity sends the waitress to the next table order")
-	check_eq(pickup_waitress.target_order_id, order_b.id,
-		"the next table order is targeted for collection")
-	pickup_manager._finish_taking_order(pickup_waitress)
-	check_eq(pickup_waitress.collecting_orders.size(), 2, "two table orders are collected")
-	check_eq(pickup_waitress.state, Waitress.State.WALK_TO_BAR,
-		"a full pickup batch sends the waitress to the bar")
-
-	config.set_value("pickup_capacity", 1)
-	layout.reset_occupancy()
-	var bar_harness := make_service_harness(config, layout)
-	var bar_state: SimulationState = bar_harness["state"]
-	var bar_table: VenueObject = layout.objects_of_type(VenueObject.Type.TABLE)[0]
-	var bar_group := make_group(config, bar_state, layout, "medium", 2)
-	bar_group.state = GuestGroup.State.SEATED
-	bar_group.seat_object_id = bar_table.id
-	bar_group.seat_kind = "table"
-	bar_state.groups[bar_group.id] = bar_group
-	bar_table.add_group(bar_group.id, bar_group.size)
-	var bar_order := make_order(bar_state, bar_group, bar_table.id, Order.State.REQUESTED, 10.0)
-	bar_order.waitress_id = 1
-	var bar_waitress := Waitress.new()
-	bar_waitress.id = 1
-	bar_waitress.state = Waitress.State.TAKE_ORDER
-	bar_waitress.target_order_id = bar_order.id
-	bar_waitress.target_object_id = bar_table.id
-	bar_waitress.position = Vector2(bar_table.access_points[0]) + Vector2(0.5, 0.5)
-	bar_state.waitresses[bar_waitress.id] = bar_waitress
-	var bar_manager: WaitressManager = bar_harness["waitresses"]
-	bar_manager._finish_taking_order(bar_waitress)
-	check_eq(bar_waitress.state, Waitress.State.WALK_TO_BAR,
-		"full pickup capacity sends the waitress to the bar")
-	check_eq(bar_waitress.collecting_orders.size(), 1, "pickup capacity bounds the collecting batch")
-
-
-# --- 15. Multiple bartenders -------------------------------------------------
-
-func test_multiple_bartenders() -> void:
-	var config := make_config(50.0)
-	config.set_value("base_preparation_time_sec", 10.0)
-	config.set_value("preparation_time_randomness_pct", 0.0)
-	config.set_value("bartender_count", 1)
-	config.set_value("parallel_slots_per_bartender", 1)
-	config.set_value("bar_speed_level", 0)
-	var layout := LayoutManager.new(config)
-	layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))
-	var harness := make_service_harness(config, layout)
-	var state: SimulationState = harness["state"]
-	var bar: BarManager = harness["bar"]
-	var group := make_group(config, state, layout, "medium", 1)
-	group.state = GuestGroup.State.SEATED
-	group.seat_object_id = layout.get_bar().id
-	group.seat_kind = "bar"
-	state.groups[group.id] = group
-	for _i in 4:
-		var order := make_order(state, group, layout.get_bar().id, Order.State.QUEUED, 10.0)
-		bar.enqueue(order)
-	check_eq(bar.total_slots(), 1, "one bartender with one slot gives one preparation slot")
-	bar.tick(0.1)
-	check_eq(bar.active_slots.size(), 1, "one order starts preparing")
-	check_eq(bar.queue.size(), 3, "remaining orders wait in the queue")
-
-	config.set_value("bartender_count", 4)
-	bar.tick(0.1)
-	check_eq(bar.total_slots(), 4, "more bartenders create more preparation slots")
-	check_eq(bar.active_slots.size(), 4, "all four slots become active")
-	check_eq(bar.queue.size(), 0, "parallel bartenders drain the queue")
-
-	var first_prep := 0.0
-	for slot_order_id in bar.active_slots:
-		var order: Order = state.orders[slot_order_id]
-		first_prep = maxf(first_prep, order.prep_time)
-	check_approx(first_prep, 10.0, 0.001, "preparation uses the base time")
-
-	config.set_value("bar_speed_level", 10)
-	config.set_value("bar_speed_per_level_pct", 5.0)
-	var speed_harness := make_service_harness(config, layout)
-	var speed_state: SimulationState = speed_harness["state"]
-	var speed_group := make_group(config, speed_state, layout, "medium", 1)
-	speed_group.state = GuestGroup.State.SEATED
-	speed_group.seat_object_id = layout.get_bar().id
-	speed_group.seat_kind = "bar"
-	speed_state.groups[speed_group.id] = speed_group
-	var speed_order := make_order(speed_state, speed_group, layout.get_bar().id, Order.State.QUEUED, 10.0)
-	var speed_bar: BarManager = speed_harness["bar"]
-	speed_bar.enqueue(speed_order)
-	speed_bar.tick(0.1)
-	check_approx(speed_order.prep_time, 5.0, 0.001, "bar speed level shortens preparation time")
-
-	config.set_value("parallel_slots_per_bartender", 2)
-	check_eq(bar.total_slots(), 8, "parallel slots per bartender multiply the total")
-
-
-# --- 16. Pathfinding and blocked paths ---------------------------------------
 
 func test_pathfinding_and_blocked() -> void:
 	var config := make_config()
@@ -1251,7 +790,6 @@ func _scripted_run(seed: int, ticks: int) -> Dictionary:
 		"revenue": sim.state.total_revenue,
 		"popularity": sim.state.popularity,
 		"groups": sim.state.active_groups().size(),
-		"orders": sim.state.orders.size(),
 		"counters": str(sim.state.counters),
 		"sim": sim,
 	}
@@ -1267,7 +805,6 @@ func test_repeatability() -> void:
 	check_approx(float(run_a["revenue"]), float(run_b["revenue"]), 0.0001, "same seed produces the same revenue")
 	check_approx(float(run_a["popularity"]), float(run_b["popularity"]), 0.0001, "same seed produces the same popularity")
 	check_eq(int(run_a["groups"]), int(run_b["groups"]), "same seed produces the same guest count")
-	check_eq(int(run_a["orders"]), int(run_b["orders"]), "same seed produces the same order count")
 	check_eq(str(run_a["counters"]), str(run_b["counters"]), "same seed produces identical counters")
 
 	var sim: SimulationController = run_a["sim"]
@@ -1303,20 +840,8 @@ func test_live_tuning() -> void:
 	check_approx(sim.clock.tick_seconds, 0.5, 0.0001, "tick size applies live")
 	config.set_value("sim_speed", 4.0)
 	check_approx(sim.clock.speed, 4.0, 0.0001, "speed multiplier applies live")
-	config.set_value("base_preparation_time_sec", 6.0)
-	config.set_value("preparation_time_randomness_pct", 0.0)
-	config.set_value("bar_speed_level", 0)
-	var group := make_group(config, sim.state, layout, "medium", 1)
-	group.state = GuestGroup.State.SEATED
-	var bar := layout.get_bar()
-	group.seat_object_id = bar.id
-	group.seat_kind = "bar"
-	sim.state.groups[group.id] = group
-	var order := make_order(sim.state, group, bar.id, Order.State.QUEUED, 10.0)
-	sim.bar_manager.enqueue(order)
-	sim.bar_manager.tick(0.1)
-	check_approx(order.prep_time, 6.0, 0.001, "preparation time slider affects the next order")
-	check_eq(order.state, Order.State.PREPARING, "order enters preparation with live values")
+	config.set_value("payment_interval_sec", 2.0)
+	check_approx(sim.economy_manager.payment_interval(), 2.0, 0.0001, "payment interval applies live")
 
 	config.set_value("popularity", 33.0)
 	check_approx(sim.state.popularity, 33.0, 0.0001, "developer popularity override applies immediately")

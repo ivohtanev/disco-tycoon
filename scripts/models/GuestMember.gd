@@ -18,6 +18,11 @@ var start_delay: float = 0.0
 var stuck_time: float = 0.0
 var travel_time: float = 0.0
 
+# Independent payments once the person is seated.
+var remaining_budget: float = 0.0
+var paid_total: float = 0.0
+var payment_timer: float = 0.0
+
 
 func has_route() -> bool:
 	return not path.is_empty() or seat_slot >= 0

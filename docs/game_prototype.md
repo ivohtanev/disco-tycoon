@@ -4,6 +4,10 @@ This document describes the player-facing prototype built on top of the
 Developer Mode simulation core: the loop, controls, upgrade tree, unlock rules
 and the measured starting balance. Code and identifiers are in English.
 
+> **Current economy (2026-12-15):** guests are seated and every person pays
+> their own tab on a timer. Waitresses, orders and bartender preparation have
+> been removed; sections describing them are historical.
+
 ## 1. What the prototype is
 
 The first playable version of **Nightclub Tycoon**: an incremental tycoon loop

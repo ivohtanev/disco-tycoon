@@ -38,23 +38,14 @@ func start_new_game() -> void:
 
 func _apply_base_values() -> void:
 	config.set_value("starting_money", 25.0)
-	config.set_value("base_preparation_time_sec", 12.0)
-	config.set_value("order_spend_fraction_pct", 40.0)
-	config.set_value("bar_speed_per_level_pct", 10.0)
-	config.set_value("waitress_count", 0)
+	config.set_value("payment_interval_sec", 5.0)
+	config.set_value("payment_randomness_pct", 25.0)
+	config.set_value("payment_value_multiplier", 1.0)
 	config.set_value("dj_purchased", false)
-	config.set_value("bartender_count", 1)
-	config.set_value("bar_speed_level", 0)
 	config.set_value("bar_standing_capacity", 10)
 	config.set_value("menu_level", 0)
-	config.set_value("order_value_multiplier", 1.0)
-	config.set_value("additional_order_chance_pct", 20.0)
 	config.set_value("table_capacity", 3)
 	config.set_value("vip_capacity", 6)
-	config.set_value("pickup_capacity", 1)
-	config.set_value("delivery_capacity", 1)
-	config.set_value("service_experience_level", 1)
-	config.set_value("waitress_movement_speed_pct", 100.0)
 	config.set_value("sound_system_level", 0)
 	config.set_value("dj_equipment_level", 0)
 	config.set_value("dj_experience_level", 0)
@@ -176,6 +167,7 @@ func _buy_upgrade(upgrade_id: String) -> Dictionary:
 	levels[upgrade_id] = level
 	state.money = maxf(0.0, state.money - cost)
 	_apply_effect(upgrade_id, level)
+	_recompute_payment_modifiers()
 	logger.log("progression", "upgrade", 0, "Upgrade purchased: %s" % str(info["name"]), {
 		"upgrade": upgrade_id,
 		"level": level,
@@ -235,50 +227,41 @@ func _find_furniture_cell(upgrade_id: String, object_type: int) -> Dictionary:
 
 func next_goal() -> String:
 	if not layout.has_ordinary_table():
-		return "Buy your first table to unlock the waitress service."
+		return "Buy your first table to unlock payment upgrades."
 	if not config.get_bool("dj_purchased"):
 		return "Buy the DJ booth to unlock the music upgrades."
 	if not layout.has_vip():
 		return "Add a VIP booth for the wealthiest guests."
-	if config.get_int("bartender_count") < 2:
-		return "Hire a second bartender to serve the crowd faster."
+	if config.get_float("payment_interval_sec") > 2.0:
+		return "Speed up payments so the cash flows faster."
 	return "Keep upgrading: higher popularity brings richer guests."
 
 
 func _sync_unlocks() -> void:
-	# The first ordinary table unlocks the service and includes the first
-	# waitress, so a bought table is never a useless purchase.
-	if layout.has_ordinary_table() and int(levels.get("service_waitress", 0)) < 1:
-		levels["service_waitress"] = 1
-		_apply_effect("service_waitress", 1)
 	if layout.has_dj_zone() and not config.get_bool("dj_purchased"):
 		config.set_value("dj_purchased", true)
 
 
+func _recompute_payment_modifiers() -> void:
+	# Several upgrades feed the same payment parameters, so compose them from
+	# the current levels instead of letting the last purchase win.
+	var value := 1.0 + 0.05 * float(levels.get("menu_alcohol", 0)) \
+		+ 0.1 * float(levels.get("service_value", 0))
+	config.set_value("payment_value_multiplier", value)
+	var randomness := maxf(0.0, 25.0
+		- 3.0 * float(levels.get("menu_cocktails", 0))
+		- 5.0 * float(levels.get("service_regulars", 0)))
+	config.set_value("payment_randomness_pct", randomness)
+	config.set_value("payment_interval_sec",
+		maxf(1.0, 5.0 - 0.5 * float(levels.get("service_interval", 0))))
+
+
 func _apply_effect(upgrade_id: String, level: int) -> void:
 	match upgrade_id:
-		"bar_bartenders":
-			config.set_value("bartender_count", 1 + level)
-		"bar_speed":
-			config.set_value("bar_speed_level", level)
 		"bar_capacity":
 			config.set_value("bar_standing_capacity", 10 + level * 4)
-		"menu_alcohol":
-			config.set_value("order_value_multiplier", 1.0 + float(level) * 0.05)
 		"menu_food":
 			config.set_value("menu_level", level)
-		"menu_cocktails":
-			config.set_value("additional_order_chance_pct", 20.0 + float(level) * 3.0)
-		"service_waitress":
-			config.set_value("waitress_count", level)
-		"service_pickup":
-			config.set_value("pickup_capacity", 1 + level)
-		"service_delivery":
-			config.set_value("delivery_capacity", 1 + level)
-		"service_experience":
-			config.set_value("service_experience_level", 1 + level)
-		"service_speed":
-			config.set_value("waitress_movement_speed_pct", 100.0 + float(level) * 25.0)
 		"table_capacity":
 			config.set_value("table_capacity", 3 + level)
 		"vip_capacity":

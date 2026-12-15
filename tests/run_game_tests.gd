@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_catalog_integrity",
 		"test_new_game_base_state",
 		"test_start_requires_bar",
-		"test_table_unlocks_service",
+		"test_table_unlocks_payments",
 		"test_bar_upgrades",
 		"test_menu_upgrades",
 		"test_dj_lock_and_unlock",
@@ -117,7 +117,7 @@ func test_catalog_integrity() -> void:
 			check(int(definition["max_level"]) >= 1, "'%s' is buyable" % upgrade_id)
 			check(float(definition["base_cost"]) > 0.0, "'%s' has a positive base cost" % upgrade_id)
 			check(float(definition["cost_growth"]) >= 1.0, "'%s' never gets cheaper" % upgrade_id)
-	check_eq(UpgradeCatalog.get_category_upgrades("bar").size(), 3, "the bar category has three upgrades")
+	check_eq(UpgradeCatalog.get_category_upgrades("bar").size(), 1, "the bar category has one upgrade")
 	check(UpgradeCatalog.has_upgrade("dj_sound"), "the DJ upgrade line exists")
 	check(not UpgradeCatalog.has_upgrade("nope"), "unknown upgrades are rejected")
 
@@ -129,9 +129,9 @@ func test_new_game_base_state() -> void:
 	var config: ConfigManager = world["config"]
 	var sim: SimulationController = world["sim"]
 	var progression: GameProgression = world["progression"]
-	check_eq(config.get_int("waitress_count"), 0, "a new game has no waitresses")
 	check(not config.get_bool("dj_purchased"), "a new game has no DJ")
-	check_eq(config.get_int("bartender_count"), 1, "a new game starts with one bartender")
+	check_approx(config.get_float("payment_interval_sec"), 5.0, 0.0001, "payments start every five seconds")
+	check_approx(config.get_float("payment_value_multiplier"), 1.0, 0.0001, "payments start at face value")
 	check_eq(config.get_int("table_capacity"), 3, "game tables start with three seats")
 	check_approx(sim.state.money, 0.0, 0.0001, "a new game starts with no cash")
 	check(progression.levels.is_empty(), "no upgrades are owned at the start")
@@ -154,23 +154,21 @@ func test_start_requires_bar() -> void:
 
 # --- 4. First table unlocks service ------------------------------------------
 
-func test_table_unlocks_service() -> void:
+func test_table_unlocks_payments() -> void:
 	var world := make_world(1000.0)
 	with_bar(world)
 	var sim: SimulationController = world["sim"]
 	var progression: GameProgression = world["progression"]
 	var layout: LayoutManager = world["layout"]
-	check(not progression.is_unlocked("service_pickup"), "service is locked before the first table")
+	check(not progression.is_unlocked("service_interval"), "payments are locked before the first table")
 	sim.state.money = 1000.0
 	var result := progression.buy("table")
 	check(bool(result.get("ok", false)), "the first table can be bought")
 	check_eq(layout.objects_of_type(VenueObject.Type.TABLE).size(), 1, "the table is placed")
-	check_eq(sim.state.waitresses.size(), 1, "the first table hires the first waitress")
-	check_eq(int(progression.levels.get("service_waitress", 0)), 1, "the waitress level is granted")
-	check(progression.is_unlocked("service_pickup"), "the table unlocks service upgrades")
+	check(progression.is_unlocked("service_interval"), "the table unlocks payment upgrades")
 	var second := progression.buy("table")
 	check(bool(second.get("ok", false)), "a second table can be bought")
-	check_eq(sim.state.waitresses.size(), 1, "a second table does not hire a second waitress")
+	check_eq(layout.objects_of_type(VenueObject.Type.TABLE).size(), 2, "the second table is placed")
 
 
 # --- 5. Bar upgrades --------------------------------------------------------
@@ -181,18 +179,14 @@ func test_bar_upgrades() -> void:
 	var config: ConfigManager = world["config"]
 	var sim: SimulationController = world["sim"]
 	var progression: GameProgression = world["progression"]
-	var first_cost := float(progression.get_upgrade_info("bar_bartenders")["cost"])
+	var first_cost := float(progression.get_upgrade_info("bar_capacity")["cost"])
 	var money_before := sim.state.money
-	var result := progression.buy("bar_bartenders")
-	check(bool(result.get("ok", false)), "the bartender upgrade can be bought")
-	check_eq(config.get_int("bartender_count"), 2, "one bartender upgrade adds one bartender")
-	check_approx(sim.state.money, money_before - first_cost, 0.0001, "the bartender price is deducted")
-	check_gt(float(progression.get_upgrade_info("bar_bartenders")["cost"]), first_cost,
-		"the next bartender level costs more")
-	progression.buy("bar_speed")
-	check_eq(config.get_int("bar_speed_level"), 1, "the speed upgrade reaches the config")
-	progression.buy("bar_capacity")
+	var result := progression.buy("bar_capacity")
+	check(bool(result.get("ok", false)), "the bar capacity upgrade can be bought")
 	check_eq(config.get_int("bar_standing_capacity"), 14, "the bar space upgrade adds standing room")
+	check_approx(sim.state.money, money_before - first_cost, 0.0001, "the bar upgrade price is deducted")
+	check_gt(float(progression.get_upgrade_info("bar_capacity")["cost"]), first_cost,
+		"the next bar level costs more")
 
 
 # --- 6. Menu upgrades -------------------------------------------------------
@@ -203,12 +197,12 @@ func test_menu_upgrades() -> void:
 	var config: ConfigManager = world["config"]
 	var progression: GameProgression = world["progression"]
 	progression.buy("menu_alcohol")
-	check_approx(config.get_float("order_value_multiplier"), 1.05, 0.0001, "alcohol raises order value")
+	check_approx(config.get_float("payment_value_multiplier"), 1.05, 0.0001, "alcohol raises payment value")
 	progression.buy("menu_food")
 	check_eq(config.get_int("menu_level"), 1, "food raises the menu level")
 	progression.buy("menu_cocktails")
-	check_approx(config.get_float("additional_order_chance_pct"), 23.0, 0.0001,
-		"cocktails raise the repeat order chance")
+	check_approx(config.get_float("payment_randomness_pct"), 22.0, 0.0001,
+		"cocktails reduce payment randomness")
 
 
 # --- 7. DJ lock and unlock ---------------------------------------------------
@@ -282,10 +276,10 @@ func test_insufficient_funds() -> void:
 	var sim: SimulationController = world["sim"]
 	var progression: GameProgression = world["progression"]
 	sim.state.money = 0.0
-	var result := progression.buy("bar_speed")
+	var result := progression.buy("bar_capacity")
 	check(not bool(result.get("ok", true)), "an upgrade cannot be bought without cash")
-	check_eq(progression.get_level("bar_speed"), 0, "a refused upgrade stays at level zero")
-	check(not bool(progression.get_upgrade_info("bar_speed")["can_buy"]), "the shop reports it as unbuyable")
+	check_eq(progression.get_level("bar_capacity"), 0, "a refused upgrade stays at level zero")
+	check(not bool(progression.get_upgrade_info("bar_capacity")["can_buy"]), "the shop reports it as unbuyable")
 
 
 # --- 11. Cost growth --------------------------------------------------------
@@ -294,11 +288,11 @@ func test_upgrade_cost_growth() -> void:
 	var world := make_world(100000.0)
 	with_bar(world)
 	var progression: GameProgression = world["progression"]
-	var previous := float(progression.get_upgrade_info("bar_speed")["cost"])
+	var previous := float(progression.get_upgrade_info("bar_capacity")["cost"])
 	check_gt(previous, 0.0, "the first level costs something")
 	for i in 3:
-		progression.buy("bar_speed")
-		var current := float(progression.get_upgrade_info("bar_speed")["cost"])
+		progression.buy("bar_capacity")
+		var current := float(progression.get_upgrade_info("bar_capacity")["cost"])
 		check_gt(current, previous, "each level costs more than the previous one")
 		previous = current
 

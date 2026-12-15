@@ -117,7 +117,7 @@ func refresh() -> void:
 	if simulation.layout.objects_of_type(VenueObject.Type.TABLE).is_empty():
 		hint_label.text = "No tables yet: guests fill the bar, then leave when it is full. Earn cash to buy the first table."
 	else:
-		hint_label.text = "Tables are served by the waitress, who returns to the bar after every delivery. Buy more upgrades with earned cash."
+		hint_label.text = "Seated guests pay their tab every few seconds. Buy more upgrades with earned cash."
 	for upgrade in simulation.progression.get_upgrades():
 		var upgrade_id := str(upgrade["id"])
 		if not rows.has(upgrade_id):

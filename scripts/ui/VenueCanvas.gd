@@ -12,14 +12,12 @@ const GRID_COLOR := Color(0.1, 0.1, 0.16)
 const BLOCKED_COLOR := Color(0.24, 0.07, 0.11, 0.55)
 const ACCESS_COLOR := Color(0.95, 0.8, 0.3, 0.9)
 const ENTRANCE_COLOR := Color(0.4, 0.95, 0.7)
-const WAITRESS_COLOR := Color(0.92, 0.98, 1.0)
 const ROUTE_GUEST_COLOR := Color(0.4, 0.8, 1.0, 0.22)
-const ROUTE_WAITRESS_COLOR := Color(0.4, 1.0, 0.85, 0.5)
 
 const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
-const STAFF_ICON_DIR := "res://assets/icons/people/staff/"
 const EMOTION_ICON_DIR := "res://assets/icons/people/emotions/"
 const VIGNETTE_SHADER: Shader = preload("res://assets/shaders/neon_vignette.gdshader")
+const MAX_PAYMENT_POPUPS := 24
 const GUEST_ICON_FILES := {
 	"poor": "guest_poor.svg",
 	"low": "guest_low.svg",
@@ -27,7 +25,6 @@ const GUEST_ICON_FILES := {
 	"wealthy": "guest_wealthy.svg",
 	"vip_special": "guest_vip_special.svg",
 }
-const WAITRESS_ICON_FILE := "staff_waitress.svg"
 const GUEST_STYLES := {
 	"poor": {"desaturate": 1.0, "tint": Color(0.70, 0.74, 0.80), "scale": 0.80},
 	"low": {"desaturate": 0.55, "tint": Color(0.88, 0.91, 0.96), "scale": 0.92},
@@ -52,10 +49,8 @@ var placement_center: bool = false
 var _segment_colors: Dictionary[String, Color] = {}
 var _guest_icons: Dictionary[String, Texture2D] = {}
 var _emotion_icons: Dictionary[String, Texture2D] = {}
-var _waitress_icon: Texture2D = null
 var _emotion_engine: EmotionEngine = EmotionEngine.new()
-var _revenue_popups: Dictionary[int, RevenuePopup] = {}
-var _revenue_popup_ttl: Dictionary[int, float] = {}
+var _popup_count: int = 0
 var _anim_time: float = 0.0
 var _render_offset: Vector2 = Vector2.ZERO
 var _render_scale: float = 1.0
@@ -90,9 +85,6 @@ func _load_people_icons() -> void:
 			var emotion_texture := load(emotion_path) as Texture2D
 			if emotion_texture != null:
 				_emotion_icons[file_name] = emotion_texture
-	var waitress_path: String = STAFF_ICON_DIR + WAITRESS_ICON_FILE
-	if ResourceLoader.exists(waitress_path):
-		_waitress_icon = load(waitress_path) as Texture2D
 
 
 func _guest_style(segment_id: String) -> Dictionary:
@@ -121,6 +113,9 @@ func setup(config_manager: ConfigManager, layout_manager: LayoutManager, control
 		controller.reset_completed.connect(_on_simulation_reset)
 	if controller != null and not controller.tick_processed.is_connected(_on_simulation_tick):
 		controller.tick_processed.connect(_on_simulation_tick)
+	if controller != null and controller.economy_manager != null \
+			and not controller.economy_manager.payment_made.is_connected(_on_payment_made):
+		controller.economy_manager.payment_made.connect(_on_payment_made)
 	_refresh_colors()
 	queue_redraw()
 
@@ -128,7 +123,6 @@ func setup(config_manager: ConfigManager, layout_manager: LayoutManager, control
 func _on_simulation_reset() -> void:
 	_anim_time = 0.0
 	_emotion_engine.reset()
-	_clear_revenue_popups()
 	queue_redraw()
 
 
@@ -136,36 +130,36 @@ func _on_simulation_tick(_sim_time: float) -> void:
 	queue_redraw()
 
 
-func _step_revenue_popups(delta: float) -> void:
-	if simulation == null:
+func _on_payment_made(group_id: int, position: Vector2, amount: float) -> void:
+	if _popup_count >= MAX_PAYMENT_POPUPS:
 		return
-	var active: Dictionary[int, bool] = {}
-	for marker in simulation.state.markers:
-		if str(marker.get("style", "")) != "revenue":
-			continue
-		var group_id := int(marker.get("group_id", -1))
-		active[group_id] = true
-		var ttl := float(marker.get("ttl", 0.0))
-		if not _revenue_popups.has(group_id):
-			_revenue_popups[group_id] = RevenuePopup.new(create_tween())
-			_revenue_popup_ttl[group_id] = ttl
-		elif ttl > float(_revenue_popup_ttl[group_id]):
-			(_revenue_popups[group_id] as RevenuePopup).restart()
-			_revenue_popup_ttl[group_id] = ttl
-		(_revenue_popups[group_id] as RevenuePopup).step(delta)
-	for group_id in _revenue_popups.keys():
-		if active.has(group_id):
-			continue
-		(_revenue_popups[group_id] as RevenuePopup).kill()
-		_revenue_popups.erase(group_id)
-		_revenue_popup_ttl.erase(group_id)
-
-
-func _clear_revenue_popups() -> void:
-	for popup in _revenue_popups.values():
-		(popup as RevenuePopup).kill()
-	_revenue_popups.clear()
-	_revenue_popup_ttl.clear()
+	var point := _render_offset + _cell_center_px(position) * _render_scale
+	var jitter := Vector2(float(absi(hash(group_id)) % 17) - 8.0, 0.0)
+	var label := Label.new()
+	label.text = "+$%.2f" % amount
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_override("font", NeonTheme.font())
+	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.45))
+	add_child(label)
+	label.size = label.get_minimum_size()
+	label.pivot_offset = label.size * 0.5
+	label.position = point + jitter - label.pivot_offset + Vector2(0.0, -14.0)
+	label.scale = Vector2.ZERO
+	_popup_count += 1
+	# Pop in, settle, float up and fade - the classic floating-number feel.
+	var tween := create_tween()
+	tween.tween_property(label, "scale", Vector2(1.4, 1.4), 0.08) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "scale", Vector2.ONE, 0.08) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "position:y", label.position.y - 40.0, 0.7) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.35).set_delay(0.35)
+	tween.tween_callback(func() -> void:
+		_popup_count -= 1
+		label.queue_free()
+	)
 
 
 func _refresh_colors() -> void:
@@ -196,7 +190,6 @@ func _process(delta: float) -> void:
 	var anim_delta := delta * clampf(simulation.clock.speed, 0.25, 4.0)
 	_anim_time += anim_delta
 	_emotion_engine.update(simulation.state, anim_delta)
-	_step_revenue_popups(anim_delta)
 	queue_redraw()
 
 
@@ -230,7 +223,6 @@ func _draw() -> void:
 	_draw_grid()
 	_draw_objects()
 	_draw_routes()
-	_draw_waitresses()
 	_draw_groups()
 	_draw_markers()
 	_draw_hover_and_selection()
@@ -332,9 +324,6 @@ func _draw_routes() -> void:
 		if group.state == GuestGroup.State.WAITING_FOR_SEAT:
 			continue
 		_draw_entity_route(group.path, group.path_index, group.position, ROUTE_GUEST_COLOR)
-	for raw_waitress in simulation.state.waitresses.values():
-		var waitress: Waitress = raw_waitress
-		_draw_entity_route(waitress.path, waitress.path_index, waitress.position, ROUTE_WAITRESS_COLOR)
 
 
 func _draw_entity_route(path: Array[Vector2i], path_index: int, current_position: Vector2, color: Color) -> void:
@@ -412,8 +401,6 @@ func _draw_groups() -> void:
 				pose = _walk_pose(group.id, int(member_data["index"]))
 			_draw_person_icon(texture, member_point, member_icon, pose, color,
 				fallback_radius, Color(0.02, 0.02, 0.05, 0.65), 0.48, tint)
-		if group.size > 1:
-			_draw_group_badge(Vector2(centroid.x, top_y - icon_radius - 4.0), group.size, font)
 		if selected_type == "group" and selected_id == group.id:
 			draw_arc(centroid, extent + 3.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 2.0, true)
 		if group.state == GuestGroup.State.WAITING_FOR_SEAT:
@@ -524,14 +511,6 @@ func _is_guest_walking(group: GuestGroup) -> bool:
 		or group.state == GuestGroup.State.LEAVING
 
 
-func _is_waitress_walking(waitress: Waitress) -> bool:
-	if waitress.state == Waitress.State.WALK_TO_TABLE \
-			or waitress.state == Waitress.State.WALK_TO_BAR \
-			or waitress.state == Waitress.State.DELIVER_BATCH:
-		return true
-	return false
-
-
 func _walk_pose(entity_id: int, member_index: int) -> Dictionary:
 	var clip := MotionLibrary.get_clip("walk_pulse")
 	var phase := float((entity_id * 37 + member_index * 19) % 100) / 100.0
@@ -573,37 +552,6 @@ func _draw_person_icon(texture: Texture2D, point: Vector2, base_size: float, pos
 	draw_set_transform(_render_offset, 0.0, Vector2(_render_scale, _render_scale))
 
 
-func _draw_group_badge(anchor: Vector2, size: int, font: Font) -> void:
-	# A small "x3" above the cluster separates a group from a single guest.
-	var label := "x%d" % size
-	var font_size := 10
-	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var position := anchor + Vector2(-width * 0.5, 0.0)
-	draw_string_outline(font, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2,
-		Color(0.0, 0.0, 0.0, 0.8))
-	draw_string(font, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
-		Color(1.0, 1.0, 1.0, 0.9))
-
-
-func _draw_waitresses() -> void:
-	if simulation == null:
-		return
-	var alpha := _alpha()
-	var font := NeonTheme.font()
-	for raw_waitress in simulation.state.waitresses.values():
-		var waitress: Waitress = raw_waitress
-		var center := _cell_center_px(waitress.prev_position.lerp(waitress.position, alpha) if simulation.clock.running else waitress.position)
-		var icon_size := 22.0
-		var pose: Dictionary = _walk_pose(1000 + waitress.id, 0) if _is_waitress_walking(waitress) else {}
-		_draw_person_icon(_waitress_icon, center, icon_size, pose, Color(0.12, 0.2, 0.24), 5.5,
-			Color(0.08, 0.14, 0.18, 0.9), 0.55)
-		draw_string(font, center + Vector2(-14, -icon_size * 0.5 - 4.0), "W%d" % waitress.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, WAITRESS_COLOR)
-		if not waitress.carrying.is_empty():
-			draw_string(font, center + Vector2(icon_size * 0.35, icon_size * 0.35), "x%d" % waitress.carrying.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.4, 1.0, 0.8))
-		if selected_type == "waitress" and selected_id == waitress.id:
-			draw_arc(center, icon_size * 0.72, 0.0, TAU, 24, Color(1, 1, 1, 0.9), 2.0, true)
-
-
 func _draw_markers() -> void:
 	if simulation == null:
 		return
@@ -613,28 +561,6 @@ func _draw_markers() -> void:
 		var text := str(marker["text"])
 		var max_ttl := maxf(0.01, float(marker["max_ttl"]))
 		var ttl := clampf(float(marker["ttl"]), 0.0, max_ttl)
-		if str(marker.get("style", "feedback")) == "revenue":
-			# Cash popup that zooms in over the guest's head, holds, then zooms
-			# out. The Tween is stepped with simulation time, not wall time.
-			var group_id := int(marker.get("group_id", -1))
-			var popup: RevenuePopup = _revenue_popups.get(group_id)
-			var pop_scale := popup.scale if popup != null else 1.0
-			var fade := popup.fade if popup != null else 1.0
-			var font_size := 16
-			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var pop_center := base + Vector2(0.0, -20.0)
-			draw_set_transform(_render_offset + pop_center * _render_scale, 0.0,
-				Vector2(_render_scale * pop_scale, _render_scale * pop_scale))
-			var pill := Rect2(Vector2(-width * 0.5 - 7.0, -font_size - 2.0),
-				Vector2(width + 14.0, font_size + 7.0))
-			draw_rect(pill, Color(0.03, 0.03, 0.06, 0.72 * fade))
-			draw_rect(pill, Color(1.0, 0.86, 0.38, 0.45 * fade), false, 1.0)
-			draw_string_outline(font, Vector2(-width * 0.5, 0.0), text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.05, 0.04, 0.02, 0.9 * fade))
-			draw_string(font, Vector2(-width * 0.5, 0.0), text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1.0, 0.9, 0.45, fade))
-			draw_set_transform(_render_offset, 0.0, Vector2(_render_scale, _render_scale))
-			continue
 		var alpha := ttl / max_ttl
 		var color := Color(0.45, 1.0, 0.55) if text == "+" else Color(1.0, 0.4, 0.45)
 		color.a = alpha

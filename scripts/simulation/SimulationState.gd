@@ -12,8 +12,6 @@ var popularity_last_delta: float = 0.0
 var popularity_last_reason: String = ""
 
 var groups: Dictionary = {}
-var orders: Dictionary = {}
-var waitresses: Dictionary = {}
 var counters: Dictionary[String, float] = {}
 var markers: Array[Dictionary] = []
 var revenue_events: Array[Dictionary] = []
@@ -21,8 +19,6 @@ var stats_snapshot: Dictionary = {}
 var selection: Dictionary = {}
 
 var next_group_id: int = 1
-var next_order_id: int = 1
-var next_waitress_id: int = 1
 
 var negative_popularity_streak: int = 0
 var last_telemetry_at: float = -1.0
@@ -36,16 +32,12 @@ func reset() -> void:
 	popularity_last_delta = 0.0
 	popularity_last_reason = ""
 	groups.clear()
-	orders.clear()
-	waitresses.clear()
 	counters.clear()
 	markers.clear()
 	revenue_events.clear()
 	stats_snapshot.clear()
 	selection.clear()
 	next_group_id = 1
-	next_order_id = 1
-	next_waitress_id = 1
 	negative_popularity_streak = 0
 	last_telemetry_at = -1.0
 
@@ -90,31 +82,6 @@ func add_marker(group_id: int, position: Vector2, text: String, duration: float,
 	})
 
 
-func add_revenue_marker(group_id: int, position: Vector2, amount: float, duration: float) -> void:
-	if amount <= 0.0:
-		return
-	# A batch delivery can pay several orders for the same group in one tick;
-	# merge them into one popup and refresh its lifetime.
-	for marker in markers:
-		if str(marker.get("style", "")) != "revenue" or int(marker.get("group_id", -1)) != group_id:
-			continue
-		marker["amount"] = float(marker.get("amount", 0.0)) + amount
-		marker["text"] = "+$%.2f" % float(marker["amount"])
-		marker["position"] = position
-		marker["ttl"] = duration
-		marker["max_ttl"] = duration
-		return
-	markers.append({
-		"group_id": group_id,
-		"position": position,
-		"amount": amount,
-		"text": "+$%.2f" % amount,
-		"style": "revenue",
-		"ttl": duration,
-		"max_ttl": duration,
-	})
-
-
 func tick_markers(delta: float) -> void:
 	markers.assign(markers.filter(func(marker: Dictionary) -> bool:
 		marker["ttl"] = float(marker["ttl"]) - delta
@@ -126,6 +93,11 @@ func record_revenue(amount: float, reason: String) -> void:
 	money += amount
 	total_revenue += amount
 	revenue_events.append({"time": sim_time, "amount": amount, "reason": reason})
+	# Only the recent window is ever queried (revenue per minute), so keep the
+	# event list bounded instead of growing for the whole run.
+	var cutoff := sim_time - 120.0
+	while not revenue_events.is_empty() and float(revenue_events[0]["time"]) < cutoff:
+		revenue_events.pop_front()
 
 
 func revenue_since(since_time: float) -> float:

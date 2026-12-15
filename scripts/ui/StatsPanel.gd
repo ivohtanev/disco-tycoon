@@ -88,34 +88,20 @@ func refill() -> void:
 	lines.append("Avg time to seat: %.1f s   avg wait: %.1f s" % [
 		float(seating.get("avg_seating_time", 0.0)), float(seating.get("avg_wait_time", 0.0))])
 
-	var orders: Dictionary = snapshot.get("orders", {})
-	var counts: Dictionary = orders.get("counts", {})
+	var payments: Dictionary = snapshot.get("payments", {})
 	lines.append("")
-	lines.append("[b]SERVICE[/b]")
-	lines.append("Orders requested %d, queued %d, preparing %d, ready %d, carried %d" % [
-		int(counts.get("requested", 0)), int(counts.get("queued", 0)),
-		int(counts.get("preparing", 0)), int(counts.get("ready", 0)),
-		int(counts.get("picked_up", 0))])
-	lines.append("Paid %d (bar direct %d)   cancelled %d   repeat %d   bar queue %d" % [
-		int(orders.get("paid", 0)), int(orders.get("bar_paid", 0)),
-		int(orders.get("cancelled", 0)), int(orders.get("repeat", 0)),
-		int(orders.get("bar_queue", 0))])
-	lines.append("Avg prep %.1f s   avg request-to-delivery %.1f s   blocked tasks %d / paths %d" % [
-		float(orders.get("avg_prep_time", 0.0)), float(orders.get("avg_delivery_time", 0.0)),
-		int(orders.get("blocked_tasks", 0)), int(orders.get("blocked_paths", 0))])
-	var service: Dictionary = snapshot.get("service", {})
-	var waitress_states: Dictionary = service.get("waitress_states", {})
-	var state_parts: Array[String] = []
-	for key in waitress_states.keys():
-		state_parts.append("%s %d" % [str(key), int(waitress_states[key])])
-	lines.append("Waitresses %d   %s" % [int(service.get("waitress_count", 0)), ", ".join(state_parts) if not state_parts.is_empty() else "none"])
+	lines.append("[b]PAYMENTS[/b]")
+	lines.append("Payments %d   total $%.2f   avg $%.2f   interval %.1f s   multiplier %.2fx" % [
+		int(payments.get("count", 0)), float(payments.get("value", 0.0)),
+		float(payments.get("avg", 0.0)), float(payments.get("interval", 0.0)),
+		float(payments.get("multiplier", 0.0))])
 
 	var economy: Dictionary = snapshot.get("economy", {})
 	lines.append("")
 	lines.append("[b]ECONOMY & POPULARITY[/b]")
-	lines.append("Money $%.2f   total revenue $%.2f   revenue/min $%.2f   avg order $%.2f" % [
+	lines.append("Money $%.2f   total revenue $%.2f   revenue/min $%.2f" % [
 		float(economy.get("money", 0.0)), float(economy.get("total_revenue", 0.0)),
-		float(economy.get("revenue_per_min", 0.0)), float(orders.get("avg_value", 0.0))])
+		float(economy.get("revenue_per_min", 0.0))])
 	lines.append("Popularity %.2f   last change %+.3f (%s)" % [
 		float(economy.get("popularity", 0.0)),
 		float(economy.get("popularity_last_delta", 0.0)),
