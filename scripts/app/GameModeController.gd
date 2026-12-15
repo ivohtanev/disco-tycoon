@@ -126,10 +126,6 @@ func get_progression() -> GameProgression:
 	return progression
 
 
-func can_start_simulation() -> bool:
-	return not placing_bar
-
-
 func _start_new_game() -> void:
 	simulation.pause()
 	layout.remove_all()

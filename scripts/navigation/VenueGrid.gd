@@ -63,13 +63,5 @@ func pixel_to_cell(pixel: Vector2) -> Vector2i:
 	return Vector2i((pixel / float(cell_size_px)).floor())
 
 
-func cell_to_pixel(cell: Vector2i) -> Vector2:
-	return Vector2(cell) * cell_size_px
-
-
-func cell_center_pixel(cell: Vector2i) -> Vector2:
-	return (Vector2(cell) + Vector2(0.5, 0.5)) * cell_size_px
-
-
 func pixel_size() -> Vector2:
 	return Vector2(width, height) * cell_size_px

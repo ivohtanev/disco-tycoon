@@ -14,7 +14,7 @@ const CATEGORIES := {
 	},
 	"menu": {
 		"name": "Menu",
-		"hint": "A richer menu raises order values and brings in better guests.",
+		"hint": "A richer menu raises payment values and brings in better guests.",
 	},
 	"service": {
 		"name": "Service",
@@ -43,7 +43,7 @@ const UPGRADES := {
 	"bar_capacity": {
 		"category": "bar",
 		"name": "Bar Space",
-		"description": "More guests can stand at the bar and order directly.",
+		"description": "More guests can stand at the bar.",
 		"effect_text": "+4 standing spots",
 		"max_level": 5,
 		"base_cost": 100.0,

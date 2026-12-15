@@ -91,9 +91,9 @@ func _refill_group(simulation: SimulationController, group_id: int, lines: Array
 	lines.append("Seat: %s #%d   shared table: %s   total wait: %.0f s" % [
 		group.seat_kind if not group.seat_kind.is_empty() else "none",
 		group.seat_object_id, str(group.is_shared_table), group.total_wait_time])
-	lines.append("Position: (%.1f, %.1f)   path left: %d   speed %.2f cells/s" % [
+	lines.append("Position: (%.1f, %.1f)   path left: %d" % [
 		group.position.x, group.position.y,
-		maxi(0, group.path.size() - group.path_index), group.speed_cells_per_sec])
+		maxi(0, group.path.size() - group.path_index)])
 	var paying := 0
 	var budget_left := 0.0
 	for member in group.members:
@@ -103,10 +103,6 @@ func _refill_group(simulation: SimulationController, group_id: int, lines: Array
 	lines.append("Payers: %d/%d   budget left: $%.2f   paid: $%.2f   interval: %.1f s" % [
 		paying, group.members.size(), budget_left, group.paid_total,
 		simulation.config.get_float("payment_interval_sec")])
-	if not group.last_decision.is_empty():
-		lines.append("")
-		lines.append("[b]LAST DECISION[/b]")
-		lines.append(_format_dictionary(group.last_decision))
 	_append_recent_log(simulation, "group", group_id, lines)
 
 

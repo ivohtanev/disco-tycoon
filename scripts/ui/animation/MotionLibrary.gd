@@ -19,11 +19,6 @@ static func get_clip(clip_id: String) -> MotionClip:
 	return _clips.get("walk_pulse")
 
 
-static func has_clip(clip_id: String) -> bool:
-	_ensure_registered()
-	return _clips.has(clip_id)
-
-
 static func clip_ids() -> Array[String]:
 	_ensure_registered()
 	var ids: Array[String] = []

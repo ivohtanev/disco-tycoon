@@ -39,7 +39,6 @@
 		"music_quality_influence_stay_pct": 10.0,
 		"music_quality_influence_visit_pct": 10.0,
 		"obstacle_clearance_cells": 1,
-		"path_recalc_interval_sec": 1.0,
 		"patience_check_interval_sec": 2.0,
 		"payment_interval_sec": 5.0,
 		"payment_randomness_pct": 25.0,

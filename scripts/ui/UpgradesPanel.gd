@@ -44,7 +44,7 @@ func _ready() -> void:
 	hint_label = Label.new()
 	hint_label.add_theme_font_size_override("font_size", 11)
 	hint_label.modulate = Color(0.75, 0.82, 0.9)
-	hint_label.text = "Earn cash from bar orders, then buy furniture that is placed automatically at fixed spots."
+	hint_label.text = "Earn cash from guest payments, then buy furniture that is placed automatically at fixed spots."
 	vbox.add_child(hint_label)
 
 	rows_box = VBoxContainer.new()

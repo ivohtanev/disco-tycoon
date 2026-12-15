@@ -74,22 +74,6 @@ func get_categories() -> Array[String]:
 	return result
 
 
-func format_entry(entry: Dictionary) -> String:
-	var line := "[%s] %s #%d %s" % [
-		format_time(float(entry["time"])),
-		str(entry["entity_type"]),
-		int(entry["entity_id"]),
-		str(entry["message"]),
-	]
-	var data: Dictionary = entry["data"]
-	if not data.is_empty():
-		var parts: Array[String] = []
-		for key in data.keys():
-			parts.append("%s=%s" % [str(key), _format_value(data[key])])
-		line += "  (" + ", ".join(parts) + ")"
-	return line
-
-
 func format_time(seconds: float) -> String:
 	return SimulationClock.format_clock(seconds)
 
@@ -105,16 +89,3 @@ func _compact(data: Dictionary) -> Dictionary:
 		else:
 			result[key] = value
 	return result
-
-
-func _format_value(value: Variant) -> String:
-	if value is float:
-		return "%.2f" % value
-	if value is Array:
-		var parts: Array[String] = []
-		for item in value:
-			parts.append(str(item))
-		return "[" + ", ".join(parts) + "]"
-	if value is Dictionary:
-		return str(value)
-	return str(value)

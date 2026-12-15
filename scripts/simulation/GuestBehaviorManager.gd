@@ -300,16 +300,16 @@ func _plan_member_exits(group: GuestGroup) -> void:
 	if group.members.size() != group.size or not group.has_active_members():
 		return
 	var targets := _exit_targets(group.size)
-	var order: Array[int] = []
+	var member_order: Array[int] = []
 	for i in group.size:
-		order.append(i)
+		member_order.append(i)
 	var entrance_center := Vector2(layout.entrance) + Vector2(0.5, 0.5)
-	order.sort_custom(func(a: int, b: int) -> bool:
+	member_order.sort_custom(func(a: int, b: int) -> bool:
 		return group.members[a].position.distance_to(entrance_center) \
 			< group.members[b].position.distance_to(entrance_center)
 	)
-	for rank in order.size():
-		var member := group.members[order[rank]]
+	for rank in member_order.size():
+		var member := group.members[member_order[rank]]
 		member.arrived = false
 		member.stuck_time = 0.0
 		member.travel_time = 0.0

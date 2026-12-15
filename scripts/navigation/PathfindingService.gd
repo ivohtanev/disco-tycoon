@@ -49,14 +49,3 @@ func path_to_object(from: Vector2i, venue_object: VenueObject) -> Dictionary:
 		"length": best_path.size(),
 		"reachable": not best_path.is_empty(),
 	}
-
-
-func is_reachable(from: Vector2i, to: Vector2i) -> bool:
-	return not find_path(from, to).is_empty()
-
-
-func path_distance(from: Vector2i, to: Vector2i) -> int:
-	var path := find_path(from, to)
-	if path.is_empty():
-		return 9999
-	return path.size()

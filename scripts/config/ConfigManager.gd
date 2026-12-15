@@ -126,10 +126,6 @@ func get_param_def(id: String) -> Dictionary:
 	return ConfigSchema.get_param(id)
 
 
-func get_param_defs(category_id: String) -> Array[Dictionary]:
-	return ConfigSchema.get_category_params(category_id)
-
-
 func set_value(id: String, value: Variant, log_change: bool = true) -> bool:
 	var param := ConfigSchema.get_param(id)
 	if param.is_empty():
