@@ -13,6 +13,7 @@ const DEFAULT_STATUS := "New run: one centered bar. Press Start, earn cash at th
 
 var toolbar_row: HBoxContainer
 var editor_row: HBoxContainer
+var left_stack: VBoxContainer
 var settings_panel: SettingsPanel
 var upgrades_panel: UpgradesPanel
 var stats_panel: StatsPanel
@@ -97,6 +98,11 @@ func get_selection() -> Dictionary:
 # --- UI shell --------------------------------------------------------------
 
 func _build_ui() -> void:
+	left_stack = VBoxContainer.new()
+	left_stack.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	left_stack.offset_bottom = -34.0
+	left_stack.add_theme_constant_override("separation", 4)
+	ui_root.add_child(left_stack)
 	_build_toolbar()
 	_build_editor_bar()
 	_build_status_bar()
@@ -135,7 +141,6 @@ func _build_status_bar() -> void:
 func _build_menu_buttons() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
-	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
 	ui_root.add_child(row)
 	row.add_child(UiIcons.make_button("shop", "Upgrades", _on_upgrades_pressed,
 		20, NeonTheme.CYAN))
@@ -149,6 +154,7 @@ func _build_menu_buttons() -> void:
 		20, NeonTheme.TEXT))
 	row.add_child(UiIcons.make_button("menu", "Main menu", _on_main_menu,
 		20, NeonTheme.MUTED))
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
 
 
 func _build_status_label() -> void:
@@ -220,8 +226,7 @@ func _on_inspector_pressed() -> void:
 
 func _build_toolbar() -> void:
 	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	ui_root.add_child(panel)
+	left_stack.add_child(panel)
 	toolbar_row = HBoxContainer.new()
 	panel.add_child(toolbar_row)
 	toolbar_row.add_theme_constant_override("separation", 4)
@@ -365,8 +370,7 @@ func _on_new_seed() -> void:
 
 func _build_editor_bar() -> void:
 	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	ui_root.add_child(panel)
+	left_stack.add_child(panel)
 	editor_row = HBoxContainer.new()
 	panel.add_child(editor_row)
 	editor_row.add_theme_constant_override("separation", 3)

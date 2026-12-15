@@ -51,6 +51,7 @@ var pending_footprint: Vector2i = Vector2i(2, 2)
 var hover_cell: Vector2i = Vector2i(-1, -1)
 var minimal_labels: bool = false
 var placement_center: bool = false
+var show_debug_overlay: bool = true
 
 var _segment_colors: Dictionary[String, Color] = {}
 var _guest_icons: Dictionary[String, Texture2D] = {}
@@ -382,8 +383,8 @@ func _cell_center_px(position: Vector2) -> Vector2:
 
 func _draw_grid() -> void:
 	var cell_size := float(layout.venue_grid.cell_size_px)
-	var show_grid := config.get_bool("show_navigation_grid")
-	var route_debug := config.get_bool("route_debug_visualization")
+	var show_grid := show_debug_overlay and config.get_bool("show_navigation_grid")
+	var route_debug := show_debug_overlay and config.get_bool("route_debug_visualization")
 	if route_debug and show_grid:
 		for cell in layout.venue_grid.blocked.keys():
 			draw_rect(_cell_rect(cell), BLOCKED_COLOR)
@@ -447,7 +448,7 @@ func _draw_boundary(pixel_size: Vector2) -> void:
 
 func _draw_objects() -> void:
 	var font := NeonTheme.font()
-	var show_access := config.get_bool("show_access_points")
+	var show_access := show_debug_overlay and config.get_bool("show_access_points")
 	for venue_object in layout.objects:
 		var rect := _cell_rect(venue_object.cell, venue_object.footprint)
 		var gradient := _gradient_for(venue_object.type)
@@ -706,7 +707,7 @@ func _draw_entrance() -> void:
 
 
 func _draw_routes() -> void:
-	if not config.get_bool("route_debug_visualization") or simulation == null:
+	if not show_debug_overlay or not config.get_bool("route_debug_visualization") or simulation == null:
 		return
 	for raw_group in simulation.state.groups.values():
 		var group: GuestGroup = raw_group

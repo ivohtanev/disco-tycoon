@@ -41,6 +41,7 @@ func _ready() -> void:
 	canvas.setup(config, layout, simulation)
 	canvas.minimal_labels = true
 	canvas.placement_center = true
+	canvas.show_debug_overlay = false
 	canvas.cell_clicked.connect(_on_cell_clicked)
 	_build_ui()
 	_start_new_game()
@@ -55,7 +56,6 @@ func _build_ui() -> void:
 
 	menu_row = HBoxContainer.new()
 	menu_row.add_theme_constant_override("separation", 2)
-	menu_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
 	ui_root.add_child(menu_row)
 
 	speed_button = Button.new()
@@ -73,6 +73,7 @@ func _build_ui() -> void:
 	menu_row.add_child(shop_button)
 	menu_row.add_child(UiIcons.make_button("menu", "Return to the main menu.", _on_menu_pressed,
 		20, NeonTheme.MUTED))
+	menu_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
 
 	hint_label = Label.new()
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
