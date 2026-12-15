@@ -112,6 +112,8 @@ Sources:
   <https://www.pixeldreamerstudio.com/learn/>
 - GDQuest outline / x-ray shaders -
   <https://deepwiki.com/gdquest-demos/godot-shaders/3.1.3-outline-and-x-ray-effects>
+- GradientTexture2D -
+  <https://docs.godotengine.org/en/stable/classes/class_gradienttexture2d.html>
 
 For this project:
 
@@ -128,6 +130,68 @@ For this project:
   sign its own color and flicker seed without duplicating materials.
 - Shadows/drop shadows are the wrong lighting model: dark panels step up from
   black and active elements emit outer glow.
+
+### 3.5 How a neon tube is built (color technique)
+
+Sources:
+
+- Three-layer neon glow - <https://andrewdetwiler.com/sdf/notes/three-layer-glow/>
+- How to draw a neon effect - <https://gambitstudiotech.com/en/guides/how-to-draw-neon-effect/>
+- How to draw neon in Procreate - <https://www.styleframe.ai/blog/how-to-draw-neon-in-procreate>
+- Adobe: neon text effect - <https://www.adobe.com/learn/illustrator/web/create-neon-text>
+- Neon glow in After Effects - <https://olafmotion.com/tutorials/how-to-create-a-neon-glow-effect-in-after-effects/>
+
+A believable neon element is **three glow layers plus a crisp edge**, not one
+blur:
+
+1. **Wide ambient bath** - radius ~4r, gain ~0.4. This is the room being lit by
+   the sign, not the sign itself.
+2. **Tube halo** - radius ~1r, gain ~2. The part a viewer would point at.
+3. **Hot core** - radius ~0.3r, gain ~6, deliberately clipping above 1.0.
+4. **Crisp edge** - a thin fixed-width stroke that keeps the geometry readable
+   after the glow.
+
+Color rules:
+
+- Never `mix(hue, white)`: it desaturates into a gray dot. Multiply the
+  saturated hue by a large gain and let the tonemapper/bloom whiten the core.
+  Different channels clip at different times, which is exactly the
+  hue-in-halo / white-in-core look of real neon.
+- The halo stays saturated; the outer bath may shift toward a neighbouring hue.
+- One or two hues per sign. Six colors read as a coloring book.
+- The halo fades out; it never ends on a hard line.
+- Keep the background dark but never pure black - light needs something to
+  spill onto.
+- Wide dim layers band in 8-bit output; dither before the final write if we
+  add them procedurally.
+
+### 3.6 Gradients, textures and light animation in Godot
+
+- `draw_polyline_colors()` and `draw_multiline_colors()` take per-point colors,
+  so a neon tube can shift hue along its length with one draw call.
+- `Gradient.sample(offset)` gives the color at any point; `GradientTexture2D`
+  with `FILL_RADIAL` and `use_hdr = true` is the engine-native way to make a
+  soft radial glow texture without importing an asset. The same texture is the
+  standard `PointLight2D` falloff.
+- A radial glow texture drawn with a per-object modulate is a cheap "pool of
+  light" on the floor; no heavy textures are needed.
+- `CanvasModulate` tints the whole canvas for a night pass; `PointLight2D` adds
+  real light where a texture reaches.
+- Animate light with slow pulses (3-5 s), a travelling highlight along a tube,
+  or event-driven flickers - never a continuous fast flicker.
+- Cache generated textures and gradients; do not rebuild them per frame.
+
+### 3.7 Chosen object techniques
+
+| Element | Technique |
+| --- | --- |
+| Bar | Gradient tube along the counter + bottle ticks + standing-slot dots + floor pool |
+| Table | Gradient ellipse ring + seat dots from `SeatingGeometry` + centre lamp |
+| VIP | Magenta-violet ellipse + diamond lattice + slower halo pulse |
+| DJ | Violet-cyan booth frame + animated equalizer bars with gradient |
+| Boundary | HDR outline + corner brackets (done) |
+| Floor light | Cached radial `GradientTexture2D`, tinted per object |
+
 
 ## 4. Visual grammar
 
@@ -221,3 +285,24 @@ is black.
 - `WorldEnvironment` with Glow enabled, Canvas background and additive blend;
   `rendering/viewport/hdr_2d=true` in project settings so HDR outlines bloom.
 - The existing neon vignette shader stays on the canvas.
+
+### R2 refinement - gradients, textures and light layers (done)
+
+Following the neon-tube research in 3.5/3.6:
+
+- Per-type `Gradient` resources built in code: bar cyan -> ice blue -> violet,
+  table lime -> mint, VIP magenta -> pink -> violet, DJ violet -> cyan.
+- One reusable radial `GradientTexture2D` (HDR, 128x128) is tinted per object and
+  drawn as a soft floor light pool at 13% alpha - a texture without importing
+  an asset.
+- Every neon element is drawn in pass order: wide ambient bath (alpha 5%),
+  tube halo (30%), hot HDR core (>1.0, picked up by bloom).
+- `draw_polyline_colors()` carries the gradient along each tube; the bar counter,
+  shelf and table rings are separate tubes.
+- Bar interior: overhang line, bottle shelf with varying bottle heights, tap
+  dots, stool dots and the individual standing-slot positions.
+- Table/VIP interior: ellipse ring, one tick + dot per real seat from
+  `SeatingGeometry`, a pulsing centre lamp and a VIP diamond.
+- DJ: seven animated equalizer bars with a gradient and a booth deck line.
+- Palette stays within the tokens in 4.3; no new hues were introduced.
+- Verified with real 1680x960 captures at 60 FPS.
