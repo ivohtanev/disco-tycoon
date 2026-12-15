@@ -306,3 +306,29 @@ Following the neon-tube research in 3.5/3.6:
 - DJ: seven animated equalizer bars with a gradient and a booth deck line.
 - Palette stays within the tokens in 4.3; no new hues were introduced.
 - Verified with real 1680x960 captures at 60 FPS.
+
+### R2c - Textures, animated color flow and table redesign (done)
+
+- Generated all textures procedurally with engine types (no downloaded assets):
+  - `FastNoiseLite` -> `NoiseTexture2D` for floor grain and a large-scale haze;
+  - an 8x8 Bayer matrix baked into an `ImageTexture` for ordered dithering.
+- The floor gets haze, grain and a faint dither layer; the boundary gets
+  dithered edge strips; object interiors get tinted grain + dither.
+- 48 deterministic dust motes drift slowly inside the venue.
+- Outlines now **flow**: each gradient is sampled at
+  `fposmod(t + _anim_time * speed, 1)`, so colors travel along the tubes at
+  per-object speeds (bar 0.10, table 0.13, VIP 0.07, DJ 0.16). Gradients are
+  cyclic (first stop == last stop) to avoid a wrap jump.
+- A marquee pass draws moving bright dashes along every frame, adding a
+  second, animated outline texture on top of the tube.
+- Frames are chamfered octagons instead of sharp rectangles, subdivided for a
+  smooth gradient.
+- Tables were redesigned from scratch: no centre circle, no seat markers.
+  They are now a layered chamfered frame with nested inner frames, an X inlay,
+  corner brackets, surface sparkles and a tinted grain surface.
+- VIP adds a backrest with slats, side arms and a small low table; DJ adds two
+  speaker stacks with cones; the bar keeps its shelf, bottles, counter, taps and
+  glasses.
+- The vignette shader now quantizes its falloff through a Bayer 4x4 dither and
+  adds a very light CRT scanline that affects bright pixels least.
+- Verified with real captures at 60 FPS.

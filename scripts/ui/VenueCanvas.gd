@@ -18,6 +18,7 @@ const TABLE_COLOR := Color("#A3E635")
 const VIP_COLOR := Color("#FF2A6D")
 const DJ_COLOR := Color("#A78BFA")
 const ROUTE_GUEST_COLOR := Color(0.4, 0.8, 1.0, 0.22)
+const SIDES: Array[float] = [-1.0, 1.0]
 
 const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
 const EMOTION_ICON_DIR := "res://assets/icons/people/emotions/"
@@ -85,10 +86,12 @@ func _ready() -> void:
 
 
 func _build_visual_resources() -> void:
-	_bar_gradient = _make_gradient([BAR_COLOR, Color("#7DD3FC"), DJ_COLOR])
-	_table_gradient = _make_gradient([TABLE_COLOR, ENTRANCE_COLOR])
-	_vip_gradient = _make_gradient([VIP_COLOR, Color("#F0ABFC"), DJ_COLOR])
-	_dj_gradient = _make_gradient([DJ_COLOR, BAR_COLOR])
+	# Cyclic gradients (first and last stop match) so the animated flow wraps
+	# without a visible jump.
+	_bar_gradient = _make_gradient([BAR_COLOR, Color("#7DD3FC"), DJ_COLOR, VIP_COLOR, BAR_COLOR])
+	_table_gradient = _make_gradient([TABLE_COLOR, BAR_COLOR, VIP_COLOR, TABLE_COLOR])
+	_vip_gradient = _make_gradient([VIP_COLOR, DJ_COLOR, Color("#F0ABFC"), VIP_COLOR])
+	_dj_gradient = _make_gradient([DJ_COLOR, BAR_COLOR, TABLE_COLOR, DJ_COLOR])
 	_glow_texture = _make_radial_glow()
 	_grain_texture = _make_noise_texture(0.09, 4)
 	_haze_texture = _make_noise_texture(0.018, 2)
@@ -448,17 +451,20 @@ func _draw_objects() -> void:
 	for venue_object in layout.objects:
 		var rect := _cell_rect(venue_object.cell, venue_object.footprint)
 		var gradient := _gradient_for(venue_object.type)
-		var color := gradient.sample(0.5)
+		var flow := _flow_speed_for(venue_object.type)
+		var color := _flow_sample(gradient, 0.5, flow)
 		_draw_light_pool(rect.get_center(), rect.size * 1.9, color)
 		draw_rect(rect, Color(0.0, 0.0, 0.0, 0.94))
 		if _grain_texture != null:
 			draw_texture_rect(_grain_texture, rect, true, Color(color.r, color.g, color.b, 0.10))
 		if _dither_texture != null:
 			draw_texture_rect(_dither_texture, rect, true, Color(color.r, color.g, color.b, 0.05))
-		_draw_neon_polyline(_rect_points(rect), gradient, 1.0)
+		var frame := _subdivide(_chamfered_points(rect, 6.0), 5)
+		_draw_neon_polyline(frame, gradient, 1.0, 1.0, flow)
+		_draw_marquee(frame, gradient, flow)
 		match venue_object.type:
 			VenueObject.Type.BAR:
-				_draw_bar_interior(venue_object, rect, gradient)
+				_draw_bar_interior(rect, gradient)
 			VenueObject.Type.TABLE, VenueObject.Type.VIP:
 				_draw_table_interior(venue_object, rect, gradient)
 			VenueObject.Type.DJ:
@@ -490,46 +496,83 @@ func _gradient_for(type: int) -> Gradient:
 	return _table_gradient
 
 
-func _gradient_colors(gradient: Gradient, count: int, gain: float) -> PackedColorArray:
-	var colors := PackedColorArray()
-	for i in count:
-		var t := float(i) / float(maxi(1, count - 1))
-		colors.append(_hdr(gradient.sample(t), gain))
-	return colors
+func _flow_speed_for(type: int) -> float:
+	match type:
+		VenueObject.Type.BAR:
+			return 0.10
+		VenueObject.Type.VIP:
+			return 0.07
+		VenueObject.Type.DJ:
+			return 0.16
+	return 0.13
+
+
+func _flow_sample(gradient: Gradient, t: float, speed: float) -> Color:
+	return gradient.sample(fposmod(t + _anim_time * speed, 1.0))
+
+
+func _subdivide(points: PackedVector2Array, steps: int) -> PackedVector2Array:
+	if points.size() < 2 or steps < 1:
+		return points
+	var result := PackedVector2Array()
+	for i in range(points.size() - 1):
+		for s in steps:
+			result.append(points[i].lerp(points[i + 1], float(s) / float(steps)))
+	result.append(points[points.size() - 1])
+	return result
+
+
+func _chamfered_points(rect: Rect2, chamfer: float) -> PackedVector2Array:
+	var c := minf(chamfer, minf(rect.size.x, rect.size.y) * 0.45)
+	return PackedVector2Array([
+		rect.position + Vector2(c, 0.0),
+		Vector2(rect.end.x - c, rect.position.y),
+		Vector2(rect.end.x, rect.position.y + c),
+		Vector2(rect.end.x, rect.end.y - c),
+		Vector2(rect.end.x - c, rect.end.y),
+		Vector2(rect.position.x + c, rect.end.y),
+		Vector2(rect.position.x, rect.end.y - c),
+		Vector2(rect.position.x, rect.position.y + c),
+		rect.position + Vector2(c, 0.0),
+	])
 
 
 func _draw_neon_polyline(points: PackedVector2Array, gradient: Gradient, gain: float = 1.0,
-		width_scale: float = 1.0) -> void:
+		width_scale: float = 1.0, flow_speed: float = 0.12) -> void:
 	if points.size() < 2:
 		return
 	var bath := PackedColorArray()
 	var halo := PackedColorArray()
+	var core := PackedColorArray()
 	for i in points.size():
-		var color := gradient.sample(float(i) / float(points.size() - 1))
-		bath.append(Color(color.r, color.g, color.b, 0.05 * gain))
-		halo.append(Color(color.r * 0.7, color.g * 0.7, color.b * 0.7, 0.30 * gain))
+		var t := float(i) / float(points.size() - 1)
+		var color := _flow_sample(gradient, t, flow_speed)
+		var shimmer := 0.92 + 0.08 * sin(_anim_time * 1.2 + t * 18.0)
+		bath.append(Color(color.r, color.g, color.b, 0.05 * gain * shimmer))
+		halo.append(Color(color.r * 0.7, color.g * 0.7, color.b * 0.7, 0.30 * gain * shimmer))
+		core.append(_hdr(color, 3.2 * gain))
 	draw_polyline_colors(points, bath, 9.0 * width_scale, true)
 	draw_polyline_colors(points, halo, 4.0 * width_scale, true)
-	draw_polyline_colors(points, _gradient_colors(gradient, points.size(), 3.2 * gain),
-		1.4 * width_scale, true)
+	draw_polyline_colors(points, core, 1.4 * width_scale, true)
 
 
-func _rect_points(rect: Rect2) -> PackedVector2Array:
-	return PackedVector2Array([
-		rect.position,
-		Vector2(rect.end.x, rect.position.y),
-		rect.end,
-		Vector2(rect.position.x, rect.end.y),
-		rect.position,
-	])
-
-
-func _ellipse_points(center: Vector2, rx: float, ry: float, count: int = 48) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	for i in count + 1:
-		var angle := TAU * float(i) / float(count)
-		points.append(center + Vector2.from_angle(angle) * Vector2(rx, ry))
-	return points
+func _draw_marquee(points: PackedVector2Array, gradient: Gradient, flow_speed: float,
+		width: float = 2.0) -> void:
+	if points.size() < 2:
+		return
+	var dash_points := PackedVector2Array()
+	var dash_colors := PackedColorArray()
+	var phase := int(floor(_anim_time * 6.0))
+	for i in range(points.size() - 1):
+		if (i + phase) % 4 != 0:
+			continue
+		var t := float(i) / float(points.size() - 1)
+		var color := _flow_sample(gradient, t, flow_speed)
+		dash_points.append(points[i])
+		dash_points.append(points[i + 1])
+		dash_colors.append(_hdr(color, 2.4))
+	if dash_points.size() >= 2:
+		draw_multiline_colors(dash_points, dash_colors, width, true)
 
 
 func _draw_light_pool(center: Vector2, size: Vector2, color: Color) -> void:
@@ -539,88 +582,113 @@ func _draw_light_pool(center: Vector2, size: Vector2, color: Color) -> void:
 		Color(color.r, color.g, color.b, 0.13))
 
 
-func _draw_bar_interior(bar: VenueObject, rect: Rect2, gradient: Gradient) -> void:
-	var inner := rect.grow(-7.0)
-	var counter_y := inner.position.y + inner.size.y * 0.42
-	_draw_neon_polyline(PackedVector2Array([
-		Vector2(inner.position.x, inner.position.y + 3.0),
-		Vector2(inner.end.x, inner.position.y + 3.0)]), gradient, 0.6, 0.5)
-	_draw_neon_polyline(PackedVector2Array([
-		Vector2(inner.position.x, counter_y),
-		Vector2(inner.end.x, counter_y)]), gradient, 0.8, 2.0)
-	_draw_neon_polyline(PackedVector2Array([
-		Vector2(inner.position.x - 2.0, counter_y + 4.0),
-		Vector2(inner.end.x + 2.0, counter_y + 4.0)]), gradient, 0.5, 2.6)
-	for i in 9:
-		var t := float(i) / 8.0
-		var x := lerpf(inner.position.x + 5.0, inner.end.x - 5.0, t)
-		var height := 4.0 + 4.0 * absf(sin(float(i) * 1.9))
-		draw_rect(Rect2(Vector2(x - 1.0, inner.position.y + 5.0 - height), Vector2(2.0, height)),
-			Color(gradient.sample(t), 0.8))
-	for i in 4:
-		var x := lerpf(inner.position.x + 12.0, inner.end.x - 12.0, float(i) / 3.0)
-		draw_circle(Vector2(x, counter_y - 2.5), 1.5, Color(1, 1, 1, 0.75))
-	for i in 7:
-		var t := float(i) / 6.0
-		var x := lerpf(inner.position.x + 10.0, inner.end.x - 10.0, t)
-		draw_line(Vector2(x, counter_y - 10.0), Vector2(x, counter_y - 6.5),
-			Color(gradient.sample(t), 0.4), 1.0)
-		draw_circle(Vector2(x, counter_y - 5.0), 1.2, Color(1, 1, 1, 0.3))
-	for i in 6:
-		var t := float(i) / 5.0
-		var x := lerpf(inner.position.x + 10.0, inner.end.x - 10.0, t)
-		draw_circle(Vector2(x, inner.end.y - 4.0), 2.2, Color(gradient.sample(t), 0.5))
-	for slot in SeatingGeometry.bar_slot_positions(bar):
-		draw_circle(_cell_center_px(slot), 1.1, Color(gradient.sample(0.5), 0.55))
+func _draw_bar_interior(rect: Rect2, gradient: Gradient) -> void:
+	var speed := _flow_speed_for(VenueObject.Type.BAR)
+	var inner := _chamfered_points(rect.grow(-5.0), 4.0)
+	_draw_neon_polyline(_subdivide(inner, 4), gradient, 0.45, 0.45, speed)
+	var shelf_y := rect.position.y + 9.0
+	var counter_y := rect.position.y + rect.size.y * 0.55
+	draw_rect(Rect2(Vector2(rect.position.x + 7.0, shelf_y),
+		Vector2(rect.size.x - 14.0, counter_y - shelf_y - 2.0)), Color(0.02, 0.03, 0.06, 0.85))
+	for i in 11:
+		var t := float(i) / 10.0
+		var x := lerpf(rect.position.x + 8.0, rect.end.x - 8.0, t)
+		var height := 5.0 + 5.0 * absf(sin(float(i) * 1.7))
+		var color := _flow_sample(gradient, t, speed)
+		draw_rect(Rect2(Vector2(x - 1.2, shelf_y + 10.0 - height), Vector2(2.4, height)),
+			Color(color, 0.85))
+		draw_circle(Vector2(x, shelf_y + 11.0), 0.8, Color(1, 1, 1, 0.35))
+	_draw_neon_polyline(_subdivide(PackedVector2Array([
+		Vector2(rect.position.x + 5.0, counter_y),
+		Vector2(rect.end.x - 5.0, counter_y)]), 6), gradient, 0.9, 1.6, speed)
+	for i in 3:
+		var y := counter_y + 4.0 + float(i) * 3.0
+		draw_line(Vector2(rect.position.x + 8.0, y), Vector2(rect.end.x - 8.0, y),
+			Color(_flow_sample(gradient, float(i) / 2.0, speed), 0.25), 1.0)
+	for i in 5:
+		var t := float(i) / 4.0
+		var x := lerpf(rect.position.x + 16.0, rect.end.x - 16.0, t)
+		draw_line(Vector2(x, counter_y), Vector2(x, counter_y - 5.0), Color(1, 1, 1, 0.6), 1.2)
+		draw_circle(Vector2(x, counter_y - 6.0), 1.0, Color(1, 1, 1, 0.7))
 
 
 func _draw_table_interior(venue_object: VenueObject, rect: Rect2, gradient: Gradient) -> void:
-	var center := rect.get_center()
-	var rx := rect.size.x * 0.30
-	var ry := rect.size.y * 0.28
-	_draw_neon_polyline(_ellipse_points(center, rx, ry), gradient, 0.8, 0.6)
-	var slots := SeatingGeometry.table_slot_positions(venue_object, venue_object.capacity)
-	for i in slots.size():
-		var t := float(i) / float(maxi(1, slots.size() - 1))
-		var point := _cell_center_px(slots[i])
-		var direction := (point - center).normalized()
-		draw_line(point - direction * 2.5, point + direction * 2.5,
-			Color(gradient.sample(t), 0.75), 1.2)
-		draw_circle(point, 1.1, Color(gradient.sample(t), 0.7))
-	var pulse := 0.6 + 0.4 * sin(_anim_time * 0.9)
-	var lamp_color := Color(1.0, 0.85, 0.4) if venue_object.type == VenueObject.Type.TABLE \
-		else Color(1.0, 0.4, 0.7)
-	draw_circle(center, 2.0, Color(lamp_color, 0.5))
-	draw_circle(center, 1.0, Color(1, 1, 1, 0.8 * pulse))
-	if venue_object.type == VenueObject.Type.VIP:
-		var diamond := minf(rect.size.x, rect.size.y) * 0.16
-		_draw_neon_polyline(PackedVector2Array([
-			center + Vector2(0.0, -diamond), center + Vector2(diamond, 0.0),
-			center + Vector2(0.0, diamond), center + Vector2(-diamond, 0.0),
-			center + Vector2(0.0, -diamond)]), gradient, 0.7, 0.4)
-		var inner_rect := rect.grow(-3.0)
-		var bracket := 7.0
-		for corner in [inner_rect.position, Vector2(inner_rect.end.x, inner_rect.position.y),
-				Vector2(inner_rect.position.x, inner_rect.end.y), inner_rect.end]:
-			var dir_x := 1.0 if corner.x == inner_rect.position.x else -1.0
-			var dir_y := 1.0 if corner.y == inner_rect.position.y else -1.0
-			draw_line(corner, corner + Vector2(bracket * dir_x, 0.0), Color(gradient.sample(0.7), 0.8), 1.0)
-			draw_line(corner, corner + Vector2(0.0, bracket * dir_y), Color(gradient.sample(0.7), 0.8), 1.0)
+	var speed := _flow_speed_for(venue_object.type)
+	var vip := venue_object.type == VenueObject.Type.VIP
+	_draw_neon_polyline(_subdivide(_chamfered_points(rect.grow(-7.0), 5.0), 4),
+		gradient, 0.55, 0.5, speed)
+	var surface := rect.grow(-12.0)
+	if surface.size.x > 8.0 and surface.size.y > 8.0:
+		for i in 3:
+			var inset := float(i) * 4.0
+			var frame := surface.grow(-inset)
+			if frame.size.x <= 4.0 or frame.size.y <= 4.0:
+				break
+			_draw_neon_polyline(_chamfered_points(frame, 3.0), gradient, 0.22, 0.25, speed)
+		draw_line(surface.position, surface.end,
+			Color(_flow_sample(gradient, 0.2, speed), 0.35), 1.0)
+		draw_line(Vector2(surface.end.x, surface.position.y),
+			Vector2(surface.position.x, surface.end.y),
+			Color(_flow_sample(gradient, 0.7, speed), 0.35), 1.0)
+		for i in 5:
+			var point := surface.position + Vector2(
+				GuestMember.hash01(venue_object.id, i) * surface.size.x,
+				GuestMember.hash01(venue_object.id, i + 20) * surface.size.y)
+			var twinkle := 0.3 + 0.7 * absf(sin(_anim_time * 1.4 + float(i)))
+			draw_circle(point, 0.8, Color(1, 1, 1, 0.3 * twinkle))
+	var bracket := 8.0
+	var bracket_rect := rect.grow(-3.0)
+	for corner in [bracket_rect.position, Vector2(bracket_rect.end.x, bracket_rect.position.y),
+			Vector2(bracket_rect.position.x, bracket_rect.end.y), bracket_rect.end]:
+		var dir_x := 1.0 if corner.x == bracket_rect.position.x else -1.0
+		var dir_y := 1.0 if corner.y == bracket_rect.position.y else -1.0
+		var color := _flow_sample(gradient, 0.6, speed)
+		draw_line(corner, corner + Vector2(bracket * dir_x, 0.0), Color(color, 0.8), 1.0)
+		draw_line(corner, corner + Vector2(0.0, bracket * dir_y), Color(color, 0.8), 1.0)
+	if not vip:
+		return
+	# VIP booth: backrest with slats, side arms and a small low table.
+	var back_y := rect.position.y + 12.0
+	var back_from := Vector2(rect.position.x + 10.0, back_y)
+	var back_to := Vector2(rect.end.x - 10.0, back_y)
+	_draw_neon_polyline(_subdivide(PackedVector2Array([back_from, back_to]), 6),
+		gradient, 0.75, 1.1, speed)
+	for i in 6:
+		var t := float(i) / 5.0
+		var x := lerpf(back_from.x + 3.0, back_to.x - 3.0, t)
+		draw_line(Vector2(x, back_y), Vector2(x, back_y + 5.0), Color(_flow_sample(gradient, t, speed), 0.5), 1.0)
+	for side in SIDES:
+		var x := rect.get_center().x + side * (rect.size.x * 0.5 - 9.0)
+		draw_line(Vector2(x, back_y), Vector2(x, rect.end.y - 10.0),
+			Color(_flow_sample(gradient, 0.4, speed), 0.5), 1.5)
+	var low_table := Rect2(Vector2(rect.get_center().x - rect.size.x * 0.18, rect.end.y - 16.0),
+		Vector2(rect.size.x * 0.36, 8.0))
+	_draw_neon_polyline(_subdivide(_chamfered_points(low_table, 2.0), 3),
+		gradient, 0.6, 0.45, speed)
 
 
 func _draw_dj_interior(rect: Rect2, gradient: Gradient) -> void:
+	var speed := _flow_speed_for(VenueObject.Type.DJ)
 	var inner := rect.grow(-8.0)
 	var bars := 7
 	var gap := inner.size.x / float(bars)
 	for i in bars:
 		var level := 0.25 + 0.75 * absf(sin(_anim_time * 2.2 + float(i) * 0.8))
-		var height := inner.size.y * level
+		var height := inner.size.y * 0.6 * level
 		var x := inner.position.x + gap * (float(i) + 0.5)
-		draw_line(Vector2(x, inner.end.y), Vector2(x, inner.end.y - height),
-			Color(gradient.sample(float(i) / float(bars - 1)), 0.9), 3.0)
-	_draw_neon_polyline(PackedVector2Array([
+		draw_line(Vector2(x, inner.end.y - 4.0), Vector2(x, inner.end.y - 4.0 - height),
+			Color(_flow_sample(gradient, float(i) / float(bars - 1), speed), 0.9), 3.0)
+	_draw_neon_polyline(_subdivide(PackedVector2Array([
 		Vector2(inner.position.x, inner.end.y),
-		Vector2(inner.end.x, inner.end.y)]), gradient, 0.8, 0.5)
+		Vector2(inner.end.x, inner.end.y)]), 5), gradient, 0.8, 0.6, speed)
+	for side in SIDES:
+		var center := Vector2(rect.get_center().x + side * inner.size.x * 0.42, inner.end.y - 10.0)
+		var stack := Rect2(center - Vector2(4.0, 9.0), Vector2(8.0, 18.0))
+		draw_rect(stack, Color(0.0, 0.0, 0.0, 0.8))
+		var color := _flow_sample(gradient, 0.25, speed)
+		draw_rect(stack, Color(color, 0.5), false, 1.0)
+		draw_circle(center, 2.6, Color(color, 0.45))
+		draw_circle(center, 1.2, Color(1, 1, 1, 0.5))
 
 
 func _draw_entrance() -> void:
