@@ -24,7 +24,7 @@ const CATEGORIES: Array[Dictionary] = [
 
 const SEGMENT_KEYS: Array[String] = [
 	"id", "name", "color", "budget_mean", "weight_low_pop", "weight_high_pop",
-	"stay_min_min", "stay_max_min", "patience_min_sec", "patience_max_sec",
+	"stay_min_min", "stay_max_min", "stay_multiplier", "patience_min_sec", "patience_max_sec",
 	"bar_pref", "table_pref", "vip_pref", "special",
 ]
 

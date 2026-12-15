@@ -13,6 +13,7 @@ var weight_low_pop: float = 10.0
 var weight_high_pop: float = 10.0
 var stay_min_min: float = 5.0
 var stay_max_min: float = 10.0
+var stay_multiplier: float = 1.0
 var patience_min_sec: float = 180.0
 var patience_max_sec: float = 300.0
 var bar_pref: float = 0.5
@@ -31,6 +32,7 @@ static func from_dict(data: Dictionary) -> GuestSegment:
 	segment.weight_high_pop = float(data.get("weight_high_pop", 10.0))
 	segment.stay_min_min = float(data.get("stay_min_min", 5.0))
 	segment.stay_max_min = float(data.get("stay_max_min", 10.0))
+	segment.stay_multiplier = maxf(0.05, float(data.get("stay_multiplier", 1.0)))
 	segment.patience_min_sec = float(data.get("patience_min_sec", 180.0))
 	segment.patience_max_sec = float(data.get("patience_max_sec", 300.0))
 	segment.bar_pref = float(data.get("bar_pref", 0.5))

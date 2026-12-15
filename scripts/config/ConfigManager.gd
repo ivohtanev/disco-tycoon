@@ -297,6 +297,7 @@ func _validate_segment(raw: Dictionary) -> Dictionary:
 		"weight_high_pop": 10.0,
 		"stay_min_min": 5.0,
 		"stay_max_min": 10.0,
+		"stay_multiplier": 1.0,
 		"patience_min_sec": 180.0,
 		"patience_max_sec": 300.0,
 		"bar_pref": 0.5,
@@ -315,6 +316,8 @@ func _validate_segment(raw: Dictionary) -> Dictionary:
 				value = clampf(value, 0.0, 100.0)
 			"stay_min_min", "stay_max_min":
 				value = clampf(value, 0.5, 180.0)
+			"stay_multiplier":
+				value = clampf(value, 0.05, 5.0)
 			"patience_min_sec", "patience_max_sec":
 				value = clampf(value, 15.0, 1800.0)
 			_:

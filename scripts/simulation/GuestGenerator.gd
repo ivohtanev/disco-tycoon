@@ -119,13 +119,14 @@ func build_preferences(segment: GuestSegment) -> Dictionary:
 	}
 
 
-func build_group(state: SimulationState, segment: GuestSegment, modifiers: Dictionary) -> GuestGroup:
+func build_group(state: SimulationState, segment: GuestSegment, modifiers: Dictionary,
+		forced_size: int = 0) -> GuestGroup:
 	var group := GuestGroup.new()
 	group.id = state.next_group_id
 	state.next_group_id += 1
 	group.segment_id = segment.id
 	group.special = segment.special
-	group.size = roll_group_size()
+	group.size = forced_size if forced_size > 0 else roll_group_size()
 	group.budget_per_person = roll_budget(segment)
 	group.remaining_budget = group.budget_per_person * group.size
 	group.preferences = build_preferences(segment)
@@ -133,7 +134,8 @@ func build_group(state: SimulationState, segment: GuestSegment, modifiers: Dicti
 	group.patience_total = roll_patience(segment)
 	group.patience_remaining = group.patience_total
 	var music_stay_multiplier := float(modifiers.get("music_stay_multiplier", 1.0))
-	group.stay_total = roll_stay(segment, music_stay_multiplier)
+	group.stay_total = clampf(roll_stay(segment, music_stay_multiplier) * segment.stay_multiplier,
+		30.0, 7200.0)
 	group.stay_remaining = group.stay_total
 	group.created_at = state.sim_time
 	group.position = Vector2(0.0, 0.0)
@@ -176,8 +178,9 @@ func _assign_member_segments(group: GuestGroup) -> void:
 				break
 
 
-func generate_group(state: SimulationState, popularity: float, force_special: bool, modifiers: Dictionary) -> GuestGroup:
+func generate_group(state: SimulationState, popularity: float, force_special: bool,
+		modifiers: Dictionary, forced_size: int = 0) -> GuestGroup:
 	var segment := roll_segment(popularity, force_special)
 	if segment == null:
 		return null
-	return build_group(state, segment, modifiers)
+	return build_group(state, segment, modifiers, forced_size)

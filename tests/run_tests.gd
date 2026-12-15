@@ -18,6 +18,8 @@ func _initialize() -> void:
 	var tests: Array[String] = [
 		"test_default_config_completeness",
 		"test_initial_start_with_bar_only",
+		"test_first_guest_enters_immediately",
+		"test_stay_by_wealth",
 		"test_bar_overflow_leaves",
 		"test_bar_standing_positions",
 		"test_revenue_markers",
@@ -245,6 +247,45 @@ func test_initial_start_with_bar_only() -> void:
 	check_eq(sim.state.waitresses.size(), 1, "the bar-only venue keeps its waitress")
 	check_gt(sim.state.counter(Metrics.LEFT_NO_CAPACITY), 0.0,
 		"guests leave when the bar is full and no tables exist")
+
+
+# --- 1a. The first guest enters immediately and alone -----------------------
+
+func test_first_guest_enters_immediately() -> void:
+	var config := make_config(100.0)
+	config.set_value("base_arrival_attempt_rate", 8.0)
+	# Even with a zero visit chance the guaranteed first guest enters.
+	config.set_value("base_visit_probability_pct", 0.0)
+	var layout := LayoutManager.new(config)
+	layout.with_starting_layout()
+	var sim := SimulationController.new(config, layout)
+	check_eq(sim.state.groups.size(), 0, "the venue starts empty")
+	sim.start()
+	sim.clock.step_once()
+	check_eq(sim.state.groups.size(), 1, "the first guest enters on the first tick")
+	var group: GuestGroup = sim.state.groups.values()[0]
+	check_eq(group.size, 1, "the first guest arrives alone")
+	check_eq(group.state, GuestGroup.State.WALKING_IN, "the first guest walks in")
+	check_eq(sim.state.counter(Metrics.ARRIVALS), 1.0, "the first guest is counted once")
+
+
+# --- 1aa. Poorer guests stay shorter ----------------------------------------
+
+func test_stay_by_wealth() -> void:
+	var config := make_config()
+	var generator := GuestGenerator.new(config, SimulationRng.new(config.get_int("random_seed")))
+	var state := SimulationState.new()
+	var averages: Dictionary = {}
+	for segment_id in ["poor", "low", "wealthy"]:
+		var segment := generator.get_segment(segment_id)
+		var total := 0.0
+		for _i in 60:
+			var group := generator.build_group(state, segment, {})
+			total += group.stay_total
+		averages[segment_id] = total / 60.0
+	check_lt(averages["poor"], averages["low"], "poor guests stay less than low guests")
+	check_lt(averages["low"], averages["wealthy"], "low guests stay less than wealthy guests")
+	check_lt(averages["poor"], 360.0 * 0.55, "the poorest guests stay roughly 60% shorter")
 
 
 # --- 1b. Bar overflow: enter, look around, leave -----------------------------

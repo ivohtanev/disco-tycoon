@@ -7,12 +7,14 @@ at <https://allsvgicons.com/pack/emojione/>.
 - License: CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>)
 - Upstream: <https://github.com/EmojiTwo/emojitwo>
 - Grid: 64x64 SVG (`width`/`height` normalized to 64 for Godot import)
+- Guest icons are tinted, desaturated and scaled at runtime by wealth tier;
+  the source SVGs stay full color.
 
 ## People icon mapping
 
 | Game icon | Emoji One source icon |
 |---|---|
-| `people/guests/guest_poor.svg` | `slightly-frowning-face` |
+| `people/guests/guest_poor.svg` | `neutral-face` (drawn greyed out) |
 | `people/guests/guest_low.svg` | `slightly-smiling-face` |
 | `people/guests/guest_medium.svg` | `grinning-face-with-smiling-eyes` |
 | `people/guests/guest_wealthy.svg` | `smiling-face-with-sunglasses` |

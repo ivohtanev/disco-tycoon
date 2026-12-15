@@ -16,6 +16,7 @@ var logger: DecisionLogger
 var music_quality: float = 0.0
 var time_to_next_attempt: float = 0.0
 var last_rate: float = -1.0
+var first_guest_pending: bool = true
 
 
 func _init(config_manager: ConfigManager, rng_service: SimulationRng, simulation_state: SimulationState,
@@ -31,6 +32,7 @@ func _init(config_manager: ConfigManager, rng_service: SimulationRng, simulation
 func reset() -> void:
 	time_to_next_attempt = 0.0
 	last_rate = -1.0
+	first_guest_pending = true
 
 
 func tick(delta: float) -> void:
@@ -42,6 +44,12 @@ func tick(delta: float) -> void:
 	if rate <= 0.0:
 		time_to_next_attempt = INF
 		return
+	if first_guest_pending:
+		# The first customer of a run is guaranteed and comes alone, so the
+		# venue never opens empty and the player does not wait for arrival RNG.
+		first_guest_pending = false
+		_spawn_first_guest()
+		time_to_next_attempt = _next_interval()
 	time_to_next_attempt -= delta
 	var guard := 0
 	while time_to_next_attempt <= 0.0 and guard < 32:
@@ -146,12 +154,7 @@ func _attempt() -> void:
 		state.add_counter(Metrics.SPECIAL_GUESTS)
 		_apply_special_popularity(group)
 
-	group.state = GuestGroup.State.WALKING_IN
-	group.position = Vector2(layout.entrance)
-	group.prev_position = group.position
-	_assign_entry_path(group)
-	state.groups[group.id] = group
-	state.add_counter(Metrics.ARRIVALS)
+	_enter_group(group)
 	logger.log("arrival", "group", group.id, "Group entered", {
 		"segment": group.segment_id,
 		"size": group.size,
@@ -164,6 +167,30 @@ func _attempt() -> void:
 		"popularity": popularity,
 		"visit_chance": effective_chance,
 	})
+
+
+func _spawn_first_guest() -> void:
+	var segment := guest_generator.roll_segment(state.popularity, false)
+	if segment == null:
+		return
+	var group := guest_generator.build_group(state, segment, _modifiers(), 1)
+	if group == null:
+		return
+	_enter_group(group)
+	logger.log("arrival", "group", group.id, "First guest entered alone", {
+		"segment": group.segment_id,
+		"size": group.size,
+		"stay": group.stay_total,
+	})
+
+
+func _enter_group(group: GuestGroup) -> void:
+	group.state = GuestGroup.State.WALKING_IN
+	group.position = Vector2(layout.entrance)
+	group.prev_position = group.position
+	_assign_entry_path(group)
+	state.groups[group.id] = group
+	state.add_counter(Metrics.ARRIVALS)
 
 
 func _assign_entry_path(group: GuestGroup) -> void:

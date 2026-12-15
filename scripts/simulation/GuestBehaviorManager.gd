@@ -265,7 +265,14 @@ func _move_members(group: GuestGroup, delta: float) -> bool:
 
 
 func _move_member(group: GuestGroup, member: GuestMember, delta: float) -> bool:
-	var remaining := _guest_speed_cells() * member.speed_factor * delta
+	# Gentle start/stop easing: accelerate from a standstill and settle softly
+	# as the member approaches its slot.
+	var ramp := 0.35 + 0.65 * Easing.of("ease_in_out_sine",
+		clampf(member.travel_time / 0.35, 0.0, 1.0))
+	var distance_to_target := member.position.distance_to(member.target_position)
+	if distance_to_target < 0.9:
+		ramp *= clampf(0.35 + 0.65 * distance_to_target / 0.9, 0.35, 1.0)
+	var remaining := _guest_speed_cells() * member.speed_factor * delta * ramp
 	var moved := false
 	while remaining > 0.0001:
 		var target := member.target_position
@@ -292,8 +299,12 @@ func _move_member(group: GuestGroup, member: GuestMember, delta: float) -> bool:
 			and member.position.distance_to(member.target_position) <= 0.02:
 		member.position = member.target_position
 		member.arrived = true
+		member.travel_time = 0.0
 	if moved:
 		member.stuck_time = 0.0
+		member.travel_time += delta
+	else:
+		member.travel_time = maxf(0.0, member.travel_time - delta * 0.5)
 	return member.arrived
 
 
@@ -303,10 +314,11 @@ func _member_space_free(group: GuestGroup, member: GuestMember, candidate: Vecto
 			continue
 		if other.position.distance_to(candidate) < MEMBER_MIN_SEPARATION:
 			return false
-	# Keep separate groups from stacking into one icon while they walk.
+	# Keep separate groups from stacking into one icon while they walk. The
+	# older group has right of way, so two groups can never block each other.
 	for raw_group in state.groups.values():
 		var other_group: GuestGroup = raw_group
-		if other_group.id == group.id:
+		if other_group.id == group.id or other_group.id > group.id:
 			continue
 		for other in other_group.members:
 			if other.arrived or not other.has_route():
@@ -332,6 +344,7 @@ func _plan_member_exits(group: GuestGroup) -> void:
 		var member := group.members[order[rank]]
 		member.arrived = false
 		member.stuck_time = 0.0
+		member.travel_time = 0.0
 		member.start_delay = float(rank) * 0.1
 		member.target_position = targets[rank % targets.size()]
 		var start_cell := layout.venue_grid.nearest_walkable(

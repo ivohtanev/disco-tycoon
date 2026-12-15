@@ -15,11 +15,32 @@ const MAGENTA := Color("#f472b6")
 const LIME := Color("#a3e635")
 const GOLD := Color("#facc15")
 const RED := Color("#fb7185")
+const FONT_PATH := "res://assets/fonts/Baloo2.ttf"
+
+static var _font: Font = null
+
+
+static func font() -> Font:
+	if _font != null:
+		return _font
+	if not ResourceLoader.exists(FONT_PATH):
+		_font = ThemeDB.fallback_font
+		return _font
+	var base := load(FONT_PATH) as FontFile
+	if base == null:
+		_font = ThemeDB.fallback_font
+		return _font
+	var variation := FontVariation.new()
+	variation.base_font = base
+	variation.variation_opentype = {"wght": 700}
+	_font = variation
+	return _font
 
 
 static func build() -> Theme:
 	var theme := Theme.new()
-	theme.default_font_size = 14
+	theme.default_font = font()
+	theme.default_font_size = 15
 
 	var panel := _panel_style(PANEL, BORDER)
 	theme.set_stylebox("panel", "PanelContainer", panel)

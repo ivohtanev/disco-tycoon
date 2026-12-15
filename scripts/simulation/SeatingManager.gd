@@ -397,6 +397,7 @@ func _plan_member_routes(group: GuestGroup, venue_object: VenueObject) -> void:
 		member.position = group.position + formation[i]
 		member.speed_factor = 0.9 + 0.2 * GuestMember.hash01(group.id, i)
 		member.arrived = false
+		member.travel_time = 0.0
 		var raw_cell := Vector2i(floori(member.position.x), floori(member.position.y))
 		var start_cell := layout.venue_grid.nearest_walkable(raw_cell)
 		var target_cell := layout.venue_grid.nearest_walkable(

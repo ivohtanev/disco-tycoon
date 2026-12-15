@@ -27,6 +27,13 @@ const GUEST_ICON_FILES := {
 	"vip_special": "guest_vip_special.svg",
 }
 const WAITRESS_ICON_FILE := "staff_waitress.svg"
+const GUEST_STYLES := {
+	"poor": {"desaturate": 1.0, "tint": Color(0.70, 0.74, 0.80), "scale": 0.80},
+	"low": {"desaturate": 0.55, "tint": Color(0.88, 0.91, 0.96), "scale": 0.92},
+	"medium": {"desaturate": 0.25, "tint": Color(1.0, 1.0, 1.0), "scale": 1.04},
+	"wealthy": {"desaturate": 0.0, "tint": Color(1.0, 0.95, 0.72), "scale": 1.18},
+	"vip_special": {"desaturate": 0.0, "tint": Color(1.0, 0.88, 0.45), "scale": 1.30},
+}
 
 var config: ConfigManager
 var layout: LayoutManager
@@ -55,6 +62,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(480, 320)
 	focus_mode = Control.FOCUS_NONE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_load_people_icons()
 
 
@@ -65,7 +73,8 @@ func _load_people_icons() -> void:
 		if ResourceLoader.exists(path):
 			var texture := load(path) as Texture2D
 			if texture != null:
-				_guest_icons[segment_id] = texture
+				var style := _guest_style(str(segment_id))
+				_guest_icons[segment_id] = _desaturate_texture(texture, float(style["desaturate"]))
 	_emotion_icons.clear()
 	for file_name in EmotionCatalog.icon_files():
 		var emotion_path: String = EMOTION_ICON_DIR + file_name
@@ -76,6 +85,22 @@ func _load_people_icons() -> void:
 	var waitress_path: String = STAFF_ICON_DIR + WAITRESS_ICON_FILE
 	if ResourceLoader.exists(waitress_path):
 		_waitress_icon = load(waitress_path) as Texture2D
+
+
+func _guest_style(segment_id: String) -> Dictionary:
+	return GUEST_STYLES.get(segment_id, {"desaturate": 0.0, "tint": Color.WHITE, "scale": 1.0})
+
+
+func _desaturate_texture(texture: Texture2D, amount: float) -> Texture2D:
+	if amount <= 0.001:
+		return texture
+	var image := texture.get_image()
+	if image == null:
+		return texture
+	if image.is_compressed():
+		image.decompress()
+	image.adjust_bcs(1.0, 1.0, clampf(1.0 - amount, 0.0, 1.0))
+	return ImageTexture.create_from_image(image)
 
 
 func setup(config_manager: ConfigManager, layout_manager: LayoutManager, controller: SimulationController) -> void:
@@ -199,7 +224,7 @@ func _object_color(type: int) -> Color:
 
 
 func _draw_objects() -> void:
-	var font := ThemeDB.fallback_font
+	var font := NeonTheme.font()
 	var show_access := config.get_bool("show_access_points")
 	for venue_object in layout.objects:
 		var color := _object_color(venue_object.type)
@@ -263,7 +288,7 @@ func _draw_groups() -> void:
 	if simulation == null:
 		return
 	var alpha := _alpha()
-	var font := ThemeDB.fallback_font
+	var font := NeonTheme.font()
 	var seated_slots := _build_table_seat_positions()
 	for raw_group in simulation.state.groups.values():
 		var group: GuestGroup = raw_group
@@ -277,9 +302,14 @@ func _draw_groups() -> void:
 		var draw_members := _member_draw_data(group, alpha)
 		if draw_members.is_empty():
 			draw_members = _fallback_member_draw_data(group, venue_object, center, seated, at_bar, seated_slots)
-		var icon_size := 17.0 + 5.0 * group.wealth_norm
+		var base_icon := 18.0
+		var icon_cap := _icon_cap_for_object(venue_object, at_bar)
 		var fallback_radius := 4.0 + 2.5 * group.wealth_norm
-		var icon_radius := icon_size * 0.5
+		var max_icon := 0.0
+		for member_data in draw_members:
+			var member_style := _guest_style(str(member_data["segment_id"]))
+			max_icon = maxf(max_icon, minf(base_icon * float(member_style["scale"]), icon_cap))
+		var icon_radius := max_icon * 0.5
 		var walking := _is_guest_walking(group)
 		var visual: Dictionary = {} if walking or at_bar else _emotion_engine.get_group_visual(group.id)
 		var override_icon := str(visual.get("icon", ""))
@@ -297,14 +327,19 @@ func _draw_groups() -> void:
 			extent = maxf(extent, member_point.distance_to(centroid) + icon_radius)
 		for member_data in draw_members:
 			var member_point: Vector2 = member_data["point"]
-			var texture: Texture2D = _guest_icons.get(str(member_data["segment_id"]), null)
+			var member_segment := str(member_data["segment_id"])
+			var member_style := _guest_style(member_segment)
+			var member_icon := minf(base_icon * float(member_style["scale"]), icon_cap)
+			var texture: Texture2D = _guest_icons.get(member_segment, null)
+			var tint: Color = member_style["tint"]
 			if not override_icon.is_empty() and _emotion_icons.has(override_icon):
 				texture = _emotion_icons[override_icon]
+				tint = Color.WHITE
 			var pose: Dictionary = base_pose
 			if walking:
 				pose = _walk_pose(group.id, int(member_data["index"]))
-			_draw_person_icon(texture, member_point, icon_size, pose, color,
-				fallback_radius, Color(0.02, 0.02, 0.05, 0.65), 0.48)
+			_draw_person_icon(texture, member_point, member_icon, pose, color,
+				fallback_radius, Color(0.02, 0.02, 0.05, 0.65), 0.48, tint)
 		if group.size > 1:
 			_draw_group_badge(Vector2(centroid.x, top_y - icon_radius - 4.0), group.size, font)
 		if selected_type == "group" and selected_id == group.id:
@@ -442,14 +477,27 @@ func _walk_pose(entity_id: int, member_index: int) -> Dictionary:
 	return clip.sample(_anim_time, phase)
 
 
+func _icon_cap_for_object(venue_object: VenueObject, at_bar: bool) -> float:
+	if venue_object == null or not at_bar:
+		return INF
+	var slots := SeatingGeometry.bar_slot_positions(venue_object)
+	if slots.size() < 2:
+		return INF
+	var min_spacing := INF
+	for i in slots.size():
+		min_spacing = minf(min_spacing, slots[i].distance_to(slots[(i + 1) % slots.size()]))
+	return maxf(6.0, min_spacing * float(layout.venue_grid.cell_size_px) * 0.78)
+
+
 func _draw_person_icon(texture: Texture2D, point: Vector2, base_size: float, pose: Dictionary,
-		fallback_color: Color, fallback_radius: float, backdrop_color: Color, backdrop_scale: float) -> void:
+		fallback_color: Color, fallback_radius: float, backdrop_color: Color, backdrop_scale: float,
+		modulate: Color = Color.WHITE) -> void:
 	var scale_vec: Vector2 = pose.get("scale", Vector2.ONE)
 	if scale_vec.x <= 0.001 or scale_vec.y <= 0.001:
 		return
 	var offset: Vector2 = pose.get("offset", Vector2.ZERO)
 	var rotation := float(pose.get("rotation", 0.0))
-	var alpha := float(pose.get("alpha", 1.0))
+	var alpha := float(pose.get("alpha", 1.0)) * modulate.a
 	var screen_center := _render_offset + (point + offset) * _render_scale
 	draw_set_transform(screen_center, rotation,
 		Vector2(_render_scale * scale_vec.x, _render_scale * scale_vec.y))
@@ -457,7 +505,7 @@ func _draw_person_icon(texture: Texture2D, point: Vector2, base_size: float, pos
 		draw_circle(Vector2.ZERO, base_size * backdrop_scale,
 			Color(backdrop_color.r, backdrop_color.g, backdrop_color.b, backdrop_color.a * alpha))
 		draw_texture_rect(texture, Rect2(-Vector2(base_size, base_size) * 0.5, Vector2(base_size, base_size)),
-			false, Color(1.0, 1.0, 1.0, alpha))
+			false, Color(modulate.r, modulate.g, modulate.b, alpha))
 	else:
 		draw_circle(Vector2.ZERO, fallback_radius,
 			Color(fallback_color.r, fallback_color.g, fallback_color.b, fallback_color.a * alpha))
@@ -482,7 +530,7 @@ func _draw_waitresses() -> void:
 	if simulation == null:
 		return
 	var alpha := _alpha()
-	var font := ThemeDB.fallback_font
+	var font := NeonTheme.font()
 	for raw_waitress in simulation.state.waitresses.values():
 		var waitress: Waitress = raw_waitress
 		var center := _cell_center_px(waitress.prev_position.lerp(waitress.position, alpha) if simulation.clock.running else waitress.position)
@@ -490,7 +538,6 @@ func _draw_waitresses() -> void:
 		var pose: Dictionary = _walk_pose(1000 + waitress.id, 0) if _is_waitress_walking(waitress) else {}
 		_draw_person_icon(_waitress_icon, center, icon_size, pose, Color(0.12, 0.2, 0.24), 5.5,
 			Color(0.08, 0.14, 0.18, 0.9), 0.55)
-		draw_arc(center, icon_size * 0.56, 0.0, TAU, 24, WAITRESS_COLOR, 1.8, true)
 		draw_string(font, center + Vector2(-14, -icon_size * 0.5 - 4.0), "W%d" % waitress.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, WAITRESS_COLOR)
 		if not waitress.carrying.is_empty():
 			draw_string(font, center + Vector2(icon_size * 0.35, icon_size * 0.35), "x%d" % waitress.carrying.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.4, 1.0, 0.8))
@@ -501,21 +548,34 @@ func _draw_waitresses() -> void:
 func _draw_markers() -> void:
 	if simulation == null:
 		return
-	var font := ThemeDB.fallback_font
+	var font := NeonTheme.font()
 	for marker in simulation.state.markers:
 		var base := _cell_center_px(Vector2(marker["position"]))
 		var text := str(marker["text"])
 		var alpha := clampf(float(marker["ttl"]) / maxf(0.01, float(marker["max_ttl"])), 0.0, 1.0)
 		if str(marker.get("style", "feedback")) == "revenue":
-			# Cash popup floating up above the guest group that paid.
-			var rise := 16.0 + 26.0 * (1.0 - alpha)
-			var font_size := 15
+			# Cash popup that pops out of the guest's head with a soft bounce.
+			var age := 1.0 - alpha
+			var pop_scale := 0.35 + 0.65 * Easing.of("ease_out_back", clampf(age / 0.22, 0.0, 1.0))
+			var lift := lerpf(4.0, 26.0, Easing.of("ease_out_bounce",
+				clampf((age - 0.05) / 0.55, 0.0, 1.0)))
+			var fade := 1.0
+			if age > 0.7:
+				fade = clampf(1.0 - (age - 0.7) / 0.3, 0.0, 1.0)
+			var font_size := 16
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var position := base + Vector2(-width * 0.5, -12.0 - rise)
-			var color := Color(1.0, 0.86, 0.38, alpha)
-			draw_string_outline(font, position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3,
-				Color(0.05, 0.04, 0.02, 0.85 * alpha))
-			draw_string(font, position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+			var pop_center := base + Vector2(0.0, -14.0 - lift)
+			draw_set_transform(_render_offset + pop_center * _render_scale, 0.0,
+				Vector2(_render_scale * pop_scale, _render_scale * pop_scale))
+			var pill := Rect2(Vector2(-width * 0.5 - 7.0, -font_size - 2.0),
+				Vector2(width + 14.0, font_size + 7.0))
+			draw_rect(pill, Color(0.03, 0.03, 0.06, 0.72 * fade))
+			draw_rect(pill, Color(1.0, 0.86, 0.38, 0.45 * fade), false, 1.0)
+			draw_string_outline(font, Vector2(-width * 0.5, 0.0), text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.05, 0.04, 0.02, 0.9 * fade))
+			draw_string(font, Vector2(-width * 0.5, 0.0), text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1.0, 0.9, 0.45, fade))
+			draw_set_transform(_render_offset, 0.0, Vector2(_render_scale, _render_scale))
 			continue
 		var color := Color(0.45, 1.0, 0.55) if text == "+" else Color(1.0, 0.4, 0.45)
 		color.a = alpha

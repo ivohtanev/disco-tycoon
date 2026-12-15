@@ -16,6 +16,7 @@ var arrived: bool = false
 var speed_factor: float = 1.0
 var start_delay: float = 0.0
 var stuck_time: float = 0.0
+var travel_time: float = 0.0
 
 
 func has_route() -> bool:

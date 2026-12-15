@@ -141,7 +141,10 @@ capacity gates (`max_active_groups`, `max_active_persons`). Before joining the
 simulation state, an accepted group receives a short entry path of
 `entry_walk_cells` cells toward the bar. It only looks for seating after that
 path completes, so a full venue visibly lets guests walk in, look around and
-leave again. Special guests can still refuse to enter based on venue quality:
+leave again. On the first tick of a run with a positive arrival rate, one
+guaranteed solo guest enters before the Poisson attempts, so the venue never
+opens empty and the player does not wait on arrival RNG. Special guests can
+still refuse to enter based on venue quality:
 
 ```text
 quality = 0.4 * popularity_norm + 0.4 * music_quality + 0.2 * menu_level_norm
@@ -159,8 +162,9 @@ preferences and a `special` flag. The generator:
 - rolls group size from normalized configured probabilities;
 - rolls budget within `budget_variation_pct`;
 - rolls patience inside the segment range with `waiting_time_randomness_pct`;
-- rolls stay inside the segment range with `stay_randomness_pct` and applies the
-  music-quality stay multiplier.
+- rolls stay inside the segment range with `stay_randomness_pct`, applies the
+  music-quality stay multiplier and the segment's `stay_multiplier` (0.4 for
+  the poorest segment, 0.7 for the next one, 1.0 for richer guests).
 
 Popularity never modifies an existing group's stay duration. The acceptance
 suite asserts isolation explicitly.
@@ -398,9 +402,12 @@ stay valid.
   progress alpha, and draws objects, grid, blocked cells, routes, popularity
   markers and selection highlights. Guests are drawn per member with their own
   people icon; bar guests sit on their individual bar slots and table guests on
-  their stable table slots. Multi-person groups get an `xN` badge. Payments
-  create `style = "revenue"` markers that merge per group and float upward above
-  the payer as `+$` amounts. Access-point dots are a debug toggle and are off by
+  their stable table slots. Icons are mipmapped SVG textures drawn with linear
+  filtering, and their tint, desaturation and size follow the guest's wealth
+  tier (grey and small for poor guests, gold and large for VIP). Multi-person
+  groups get an `xN` badge. Payments create `style = "revenue"` markers that
+  merge per group and pop out of the payer's head with an `ease_out_back` scale
+  and a soft bounce. Access-point dots are a debug toggle and are off by
   default.
 - The presentation animation layer lives in `scripts/ui/animation/`:
   `Easing` provides named curves, `MotionClip`/`MotionLibrary` reusable motion

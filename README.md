@@ -3,6 +3,8 @@
 Icons Pack:
 `https://allsvgicons.com/pack/emojione/`
 
+UI font: **Baloo 2** (SIL Open Font License 1.1), see `assets/fonts/OFL.txt`.
+
 A Godot 4.8 prototype of **Nightclub Tycoon**: an incremental tycoon and
 management simulation about running one nightclub. The repository contains two
 front ends on top of the same simulation core:
@@ -86,11 +88,14 @@ them at decision time.
 ```bash
 GODOT=godot
 
-# Developer Mode acceptance suite (25 groups, 1504 checks)
+# Developer Mode acceptance suite (27 groups, 1520 checks)
 $GODOT --headless --path . --script res://tests/run_tests.gd
 
 # Game progression suite (13 groups, 279 checks)
 $GODOT --headless --path . --script res://tests/run_game_tests.gd
+
+# Animation, seating geometry and staff placement suite (304 checks)
+$GODOT --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test
 $GODOT --headless --path . --script res://tests/ui_smoke.gd

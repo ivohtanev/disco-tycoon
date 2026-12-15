@@ -131,7 +131,8 @@
       "bar_pref": 0.8,
       "table_pref": 0.35,
       "vip_pref": 0.05,
-      "special": false
+      "special": false,
+      "stay_multiplier": 0.4
     },
     {
       "id": "low",
@@ -147,7 +148,8 @@
       "bar_pref": 0.65,
       "table_pref": 0.7,
       "vip_pref": 0.15,
-      "special": false
+      "special": false,
+      "stay_multiplier": 0.7
     },
     {
       "id": "medium",
@@ -163,7 +165,8 @@
       "bar_pref": 0.5,
       "table_pref": 1.0,
       "vip_pref": 0.4,
-      "special": false
+      "special": false,
+      "stay_multiplier": 1.0
     },
     {
       "id": "wealthy",
@@ -179,7 +182,8 @@
       "bar_pref": 0.4,
       "table_pref": 1.0,
       "vip_pref": 0.85,
-      "special": false
+      "special": false,
+      "stay_multiplier": 1.0
     },
     {
       "id": "vip_special",
@@ -195,7 +199,8 @@
       "bar_pref": 0.3,
       "table_pref": 0.75,
       "vip_pref": 1.0,
-      "special": true
+      "special": true,
+      "stay_multiplier": 1.0
     }
   ]
 }
