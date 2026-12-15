@@ -10,6 +10,7 @@ var _failures: int = 0
 
 func _initialize() -> void:
 	_test_easing_curves()
+	_test_revenue_popup()
 	_test_motion_clips()
 	_test_emotion_catalog()
 	_test_emotion_engine()
@@ -49,6 +50,52 @@ func _test_easing_curves() -> void:
 		check(mid >= -0.2 and mid <= 1.3, "%s midpoint stays sane" % easing_name)
 	check(Easing.of("ease_out_back", 0.7) > 1.0, "ease_out_back overshoots")
 	check(Easing.of("ease_out_bounce", 0.5) > 0.0, "ease_out_bounce evaluates")
+
+
+func _test_revenue_popup() -> void:
+	# Zoom in with easeOutCirc, hold, then zoom out with easeOutCirc.
+	check(is_equal_approx(RevenuePopup.scale_at(0.0), RevenuePopup.MIN_SCALE),
+		"the revenue popup starts small")
+	check(is_equal_approx(RevenuePopup.scale_at(RevenuePopup.ZOOM_IN_SEC), 1.0),
+		"the revenue popup reaches full scale after the zoom in")
+	check(is_equal_approx(RevenuePopup.scale_at(
+		RevenuePopup.ZOOM_IN_SEC + RevenuePopup.HOLD_SEC * 0.5), 1.0),
+		"the revenue popup holds its full scale")
+	check(is_equal_approx(RevenuePopup.scale_at(RevenuePopup.TOTAL_SEC), RevenuePopup.MIN_SCALE),
+		"the revenue popup zooms back out")
+	check(RevenuePopup.is_finished(RevenuePopup.TOTAL_SEC),
+		"the revenue popup timeline finishes")
+	check(not RevenuePopup.is_finished(RevenuePopup.TOTAL_SEC - 0.1),
+		"the revenue popup is still running before the end")
+
+	# The scale grows during the zoom in, holds, then shrinks during the zoom
+	# out, without a hard jump between two 60 fps frames.
+	var previous := RevenuePopup.scale_at(0.0)
+	var max_step := 0.0
+	for i in range(1, 151):
+		var age := RevenuePopup.TOTAL_SEC * float(i) / 150.0
+		var value := RevenuePopup.scale_at(age)
+		if age < RevenuePopup.ZOOM_IN_SEC:
+			check(value >= previous, "the revenue zoom in is monotonic")
+		elif age > RevenuePopup.ZOOM_IN_SEC + RevenuePopup.HOLD_SEC:
+			check(value <= previous, "the revenue zoom out is monotonic")
+		max_step = maxf(max_step, absf(value - previous))
+		previous = value
+	check(max_step < 0.2, "the revenue popup has no hard scale jump between frames")
+
+	check(is_equal_approx(RevenuePopup.fade_at(RevenuePopup.ZOOM_IN_SEC), 1.0),
+		"the revenue popup is opaque during the hold")
+	check(is_equal_approx(RevenuePopup.fade_at(RevenuePopup.TOTAL_SEC), 0.0),
+		"the revenue popup fades out by the end")
+
+	# Marker age is interpolated between simulation ticks, so the popup moves
+	# every frame instead of stepping once per tick.
+	check(is_equal_approx(RevenuePopup.age_seconds(2.5, 2.25, 0.0, 0.25), 0.25),
+		"the marker age starts at the tick boundary")
+	check(is_equal_approx(RevenuePopup.age_seconds(2.5, 2.25, 0.5, 0.25), 0.375),
+		"the marker age advances between ticks")
+	check(is_equal_approx(RevenuePopup.age_seconds(2.5, 2.5, 0.75, 0.25), 0.1875),
+		"a fresh marker already ages within its first tick")
 
 
 func _test_motion_clips() -> void:

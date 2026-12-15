@@ -406,8 +406,10 @@ stay valid.
   filtering, and their tint, desaturation and size follow the guest's wealth
   tier (grey and small for poor guests, gold and large for VIP). Multi-person
   groups get an `xN` badge. Payments create `style = "revenue"` markers that
-  merge per group and pop out of the payer's head with an `ease_out_back` scale
-  and a soft bounce. Access-point dots are a debug toggle and are off by
+  merge per group and pop above the payer's head: a 1.2 s `ease_out_circ` zoom
+  in, a 0.5 s hold and a 0.8 s `ease_out_circ` zoom out. Marker age is
+  interpolated between ticks with the clock's progress alpha, so the popup stays
+  smooth at any frame rate. Access-point dots are a debug toggle and are off by
   default.
 - The presentation animation layer lives in `scripts/ui/animation/`:
   `Easing` provides named curves, `MotionClip`/`MotionLibrary` reusable motion

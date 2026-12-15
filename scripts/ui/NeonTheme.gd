@@ -15,7 +15,7 @@ const MAGENTA := Color("#f472b6")
 const LIME := Color("#a3e635")
 const GOLD := Color("#facc15")
 const RED := Color("#fb7185")
-const FONT_PATH := "res://assets/fonts/Baloo2.ttf"
+const FONT_PATH := "res://assets/fonts/Chewy-Regular.ttf"
 
 static var _font: Font = null
 
@@ -26,14 +26,12 @@ static func font() -> Font:
 	if not ResourceLoader.exists(FONT_PATH):
 		_font = ThemeDB.fallback_font
 		return _font
-	var base := load(FONT_PATH) as FontFile
+	var base := load(FONT_PATH) as Font
 	if base == null:
 		_font = ThemeDB.fallback_font
 		return _font
-	var variation := FontVariation.new()
-	variation.base_font = base
-	variation.variation_opentype = {"wght": 700}
-	_font = variation
+	# Chewy ships a single rounded, playful weight, so no variation is needed.
+	_font = base
 	return _font
 
 

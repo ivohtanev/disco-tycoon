@@ -18,7 +18,7 @@
     "pop_loss_unhappy": -0.1,
     "pop_gain_special": 0.1,
     "repeated_poor_service_multiplier": 1.0,
-    "feedback_marker_duration_sec": 2.0,
+    "feedback_marker_duration_sec": 2.5,
     "budget_variation_pct": 25.0,
     "group_size_1_pct": 25.0,
     "group_size_2_pct": 35.0,

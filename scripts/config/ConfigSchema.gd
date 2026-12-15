@@ -115,7 +115,7 @@ static func _build_parameters() -> Array[Dictionary]:
 	params.append(_p("repeated_poor_service_multiplier", "popularity", "Repeated poor service loss multiplier", "Extra loss multiplier applied when unhappy departures repeat.",
 		"float", 1.0, 0.0, 5.0, 0.1, "x", "instant"))
 	params.append(_p("feedback_marker_duration_sec", "popularity", "Feedback marker duration", "Lifetime of the + / - debug markers above groups.",
-		"float", 2.0, 0.5, 10.0, 0.5, "s", "instant"))
+		"float", 2.5, 0.5, 10.0, 0.5, "s", "instant"))
 
 	# --- Guest Segments & Budgets ------------------------------------------------
 	params.append(_p("budget_variation_pct", "segments", "Budget variation", "Random variation around the segment mean budget.",

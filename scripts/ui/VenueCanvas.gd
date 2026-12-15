@@ -549,22 +549,22 @@ func _draw_markers() -> void:
 	if simulation == null:
 		return
 	var font := NeonTheme.font()
+	var progress_alpha := _alpha()
+	var tick_seconds := simulation.clock.tick_seconds if simulation.clock != null else 0.0
 	for marker in simulation.state.markers:
 		var base := _cell_center_px(Vector2(marker["position"]))
 		var text := str(marker["text"])
-		var alpha := clampf(float(marker["ttl"]) / maxf(0.01, float(marker["max_ttl"])), 0.0, 1.0)
+		var max_ttl := maxf(0.01, float(marker["max_ttl"]))
+		var ttl := clampf(float(marker["ttl"]), 0.0, max_ttl)
 		if str(marker.get("style", "feedback")) == "revenue":
-			# Cash popup that pops out of the guest's head with a soft bounce.
-			var age := 1.0 - alpha
-			var pop_scale := 0.35 + 0.65 * Easing.of("ease_out_back", clampf(age / 0.22, 0.0, 1.0))
-			var lift := lerpf(4.0, 26.0, Easing.of("ease_out_bounce",
-				clampf((age - 0.05) / 0.55, 0.0, 1.0)))
-			var fade := 1.0
-			if age > 0.7:
-				fade = clampf(1.0 - (age - 0.7) / 0.3, 0.0, 1.0)
+			# Cash popup that zooms in over the guest's head, holds, then zooms
+			# out. Its age is interpolated between ticks so it never steps.
+			var age := RevenuePopup.age_seconds(max_ttl, ttl, progress_alpha, tick_seconds)
+			var pop_scale := RevenuePopup.scale_at(age)
+			var fade := RevenuePopup.fade_at(age)
 			var font_size := 16
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var pop_center := base + Vector2(0.0, -14.0 - lift)
+			var pop_center := base + Vector2(0.0, -20.0)
 			draw_set_transform(_render_offset + pop_center * _render_scale, 0.0,
 				Vector2(_render_scale * pop_scale, _render_scale * pop_scale))
 			var pill := Rect2(Vector2(-width * 0.5 - 7.0, -font_size - 2.0),
@@ -577,6 +577,7 @@ func _draw_markers() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1.0, 0.9, 0.45, fade))
 			draw_set_transform(_render_offset, 0.0, Vector2(_render_scale, _render_scale))
 			continue
+		var alpha := ttl / max_ttl
 		var color := Color(0.45, 1.0, 0.55) if text == "+" else Color(1.0, 0.4, 0.45)
 		color.a = alpha
 		draw_string(font, base + Vector2(-5, -14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, color)

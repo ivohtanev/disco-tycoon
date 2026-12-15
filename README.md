@@ -3,7 +3,7 @@
 Icons Pack:
 `https://allsvgicons.com/pack/emojione/`
 
-UI font: **Baloo 2** (SIL Open Font License 1.1), see `assets/fonts/OFL.txt`.
+UI font: **Chewy** (Apache License 2.0), see `assets/fonts/Chewy-LICENSE.txt`.
 
 A Godot 4.8 prototype of **Nightclub Tycoon**: an incremental tycoon and
 management simulation about running one nightclub. The repository contains two
@@ -94,7 +94,7 @@ $GODOT --headless --path . --script res://tests/run_tests.gd
 # Game progression suite (13 groups, 279 checks)
 $GODOT --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation, seating geometry and staff placement suite (304 checks)
+# Animation, seating geometry and staff placement suite (441 checks)
 $GODOT --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test

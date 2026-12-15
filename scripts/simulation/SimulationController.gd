@@ -159,6 +159,9 @@ func _on_tick() -> void:
 	_apply_music_quality()
 	var tick := clock.tick_seconds
 
+	# Age existing markers first so a marker created during this tick keeps its
+	# full lifetime (and its popup animation starts from zero).
+	state.tick_markers(tick)
 	arrival_manager.tick(tick)
 	seating_manager.process_pending_groups()
 	guest_behavior.tick(tick)
@@ -166,7 +169,6 @@ func _on_tick() -> void:
 	bar_manager.tick(tick)
 	waitress_manager.tick(tick)
 	dj_manager.tick(tick)
-	state.tick_markers(tick)
 	telemetry.update(state.sim_time)
 
 	tick_processed.emit(state.sim_time)

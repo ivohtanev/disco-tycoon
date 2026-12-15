@@ -29,6 +29,10 @@ static func of(easing_name: String, t: float) -> float:
 			return 1.0 - pow(-2.0 * x + 2.0, 3.0) * 0.5
 		"ease_in_out_sine":
 			return -(cos(PI * x) - 1.0) * 0.5
+		"ease_in_circ":
+			return 1.0 - sqrt(1.0 - x * x)
+		"ease_out_circ":
+			return sqrt(1.0 - pow(x - 1.0, 2.0))
 		"ease_out_back":
 			var c1 := 1.70158
 			var c3 := c1 + 1.0
@@ -69,6 +73,8 @@ static func names() -> Array[String]:
 		"ease_out_cubic",
 		"ease_in_out_cubic",
 		"ease_in_out_sine",
+		"ease_in_circ",
+		"ease_out_circ",
 		"ease_out_back",
 		"ease_in_back",
 		"ease_out_bounce",
