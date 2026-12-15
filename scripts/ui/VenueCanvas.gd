@@ -18,6 +18,7 @@ const ROUTE_WAITRESS_COLOR := Color(0.4, 1.0, 0.85, 0.5)
 
 const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
 const STAFF_ICON_DIR := "res://assets/icons/people/staff/"
+const EMOTION_ICON_DIR := "res://assets/icons/people/emotions/"
 const GUEST_ICON_FILES := {
 	"poor": "guest_poor.svg",
 	"low": "guest_low.svg",
@@ -42,7 +43,12 @@ var placement_center: bool = false
 
 var _segment_colors: Dictionary = {}
 var _guest_icons: Dictionary = {}
+var _emotion_icons: Dictionary = {}
 var _waitress_icon: Texture2D = null
+var _emotion_engine: EmotionEngine = EmotionEngine.new()
+var _anim_time: float = 0.0
+var _render_offset: Vector2 = Vector2.ZERO
+var _render_scale: float = 1.0
 
 
 func _ready() -> void:
@@ -60,6 +66,13 @@ func _load_people_icons() -> void:
 			var texture := load(path) as Texture2D
 			if texture != null:
 				_guest_icons[segment_id] = texture
+	_emotion_icons.clear()
+	for file_name in EmotionCatalog.icon_files():
+		var emotion_path: String = EMOTION_ICON_DIR + file_name
+		if ResourceLoader.exists(emotion_path):
+			var emotion_texture := load(emotion_path) as Texture2D
+			if emotion_texture != null:
+				_emotion_icons[file_name] = emotion_texture
 	var waitress_path: String = STAFF_ICON_DIR + WAITRESS_ICON_FILE
 	if ResourceLoader.exists(waitress_path):
 		_waitress_icon = load(waitress_path) as Texture2D
@@ -71,8 +84,15 @@ func setup(config_manager: ConfigManager, layout_manager: LayoutManager, control
 	simulation = controller
 	config.segments_changed.connect(_refresh_colors)
 	config.config_reloaded.connect(_refresh_colors)
+	if controller != null and not controller.reset_completed.is_connected(_on_simulation_reset):
+		controller.reset_completed.connect(_on_simulation_reset)
 	_refresh_colors()
 	queue_redraw()
+
+
+func _on_simulation_reset() -> void:
+	_anim_time = 0.0
+	_emotion_engine.reset()
 
 
 func _refresh_colors() -> void:
@@ -97,7 +117,11 @@ func set_selection(entity_type: String, entity_id: int) -> void:
 	queue_redraw()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if simulation != null and simulation.clock != null and simulation.clock.running:
+		var anim_delta := delta * clampf(simulation.clock.speed, 0.25, 4.0)
+		_anim_time += anim_delta
+		_emotion_engine.update(simulation.state, anim_delta)
 	queue_redraw()
 
 
@@ -123,6 +147,8 @@ func _draw() -> void:
 	var pixel_size: Vector2 = view["pixel_size"]
 	if scale_factor <= 0.0:
 		return
+	_render_offset = offset
+	_render_scale = scale_factor
 	draw_set_transform(offset, 0.0, Vector2(scale_factor, scale_factor))
 	draw_rect(Rect2(Vector2.ZERO, pixel_size), VENUE_COLOR)
 	_draw_grid()
@@ -238,6 +264,7 @@ func _draw_groups() -> void:
 		return
 	var alpha := _alpha()
 	var font := ThemeDB.fallback_font
+	var seated_slots := _build_table_seat_positions()
 	for raw_group in simulation.state.groups.values():
 		var group: GuestGroup = raw_group
 		if group.state == GuestGroup.State.DEPARTED or group.state == GuestGroup.State.REFUSED:
@@ -245,62 +272,172 @@ func _draw_groups() -> void:
 		var color: Color = _segment_colors.get(group.segment_id, Color(0.58, 0.64, 0.71))
 		var center := group.prev_position.lerp(group.position, alpha) if simulation.clock.running else group.position
 		var venue_object := layout.find_object(group.seat_object_id)
-		var offsets: Array[Vector2] = []
 		var seated := group.state == GuestGroup.State.SEATED and venue_object != null
 		var at_bar := group.state == GuestGroup.State.STANDING_AT_BAR and venue_object != null
-		if seated:
-			center = venue_object.center_cells()
-			var ring_radius := maxf(venue_object.footprint.x, venue_object.footprint.y) * 12.0 + 4.0
-			for i in group.size:
-				var angle := TAU * float(i) / float(maxi(1, group.size)) - PI * 0.5
-				offsets.append(Vector2(cos(angle), sin(angle)) * ring_radius)
-		elif at_bar:
-			# Stand side by side on the bar side the group walked up to, so
-			# several groups form a ring of people around the bar.
-			var outward := center - venue_object.center_cells()
-			if outward.length() < 0.01:
-				outward = Vector2(0.0, 1.0)
-			outward = outward.normalized()
-			var tangent := Vector2(-outward.y, outward.x)
-			var spacing := 20.0
-			for i in group.size:
-				var along := (float(i) - (float(group.size) - 1.0) * 0.5) * spacing
-				offsets.append(outward * 11.0 + tangent * along)
-		else:
-			for i in group.size:
-				var column := i % 3
-				var row := i / 3
-				offsets.append(Vector2((column - 1) * 19.0, row * 19.0 - 6.0))
+		var member_points := _guest_member_points(group, venue_object, center, seated, at_bar, seated_slots)
 		var icon_size := 17.0 + 5.0 * group.wealth_norm
 		var fallback_radius := 4.0 + 2.5 * group.wealth_norm
 		var icon_radius := icon_size * 0.5
 		var guest_texture: Texture2D = _guest_icons.get(group.segment_id, null)
-		var center_px := _cell_center_px(center)
-		var top := 0.0
+		var walking := _is_guest_walking(group)
+		var visual: Dictionary = {} if walking or at_bar else _emotion_engine.get_group_visual(group.id)
+		var override_icon := str(visual.get("icon", ""))
+		var draw_texture: Texture2D = guest_texture
+		if not override_icon.is_empty() and _emotion_icons.has(override_icon):
+			draw_texture = _emotion_icons[override_icon]
+		var base_pose: Dictionary = visual.get("pose", {})
+		var centroid := Vector2.ZERO
+		for point in member_points:
+			centroid += point
+		centroid /= maxf(1.0, float(member_points.size()))
+		var top_y := INF
 		var extent := icon_radius
-		for offset in offsets:
-			var point := center_px + offset
-			_draw_guest_icon(guest_texture, point, icon_size, color, fallback_radius)
-			top = minf(top, offset.y - icon_radius)
-			extent = maxf(extent, offset.length() + icon_radius)
+		for point in member_points:
+			top_y = minf(top_y, point.y)
+			extent = maxf(extent, point.distance_to(centroid) + icon_radius)
+		for i in member_points.size():
+			var pose: Dictionary = base_pose
+			if walking:
+				pose = _walk_pose(group.id, i)
+			_draw_person_icon(draw_texture, member_points[i], icon_size, pose, color,
+				fallback_radius, Color(0.02, 0.02, 0.05, 0.65), 0.48)
 		if group.size > 1:
-			_draw_group_badge(center_px + Vector2(0.0, top - 4.0), group.size, font)
+			_draw_group_badge(Vector2(centroid.x, top_y - icon_radius - 4.0), group.size, font)
 		if selected_type == "group" and selected_id == group.id:
-			draw_arc(center_px, extent + 3.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 2.0, true)
+			draw_arc(centroid, extent + 3.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 2.0, true)
 		if group.state == GuestGroup.State.WAITING_FOR_SEAT:
-			draw_string(font, center_px + Vector2(-11, -extent - 5.0), "wait", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.75, 0.4, 0.9))
+			draw_string(font, Vector2(centroid.x - 11.0, top_y - icon_radius - 5.0), "wait",
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.75, 0.4, 0.9))
 		if group.special:
-			draw_arc(center_px, extent + 2.0, 0.0, TAU, 24, Color(1, 0.9, 0.4, 0.8), 1.5, true)
+			draw_arc(centroid, extent + 2.0, 0.0, TAU, 24, Color(1, 0.9, 0.4, 0.8), 1.5, true)
 
 
-func _draw_guest_icon(texture: Texture2D, point: Vector2, icon_size: float,
-		fallback_color: Color, fallback_radius: float) -> void:
-	if texture == null:
-		draw_circle(point, fallback_radius, fallback_color)
-		draw_arc(point, fallback_radius, 0.0, TAU, 14, Color(0.02, 0.02, 0.02, 0.85), 1.0, true)
+func _guest_member_points(group: GuestGroup, venue_object: VenueObject, center: Vector2,
+		seated: bool, at_bar: bool, seated_slots: Dictionary) -> Array[Vector2]:
+	var points: Array[Vector2] = []
+	if seated and venue_object != null:
+		var key := "%d:%d" % [venue_object.id, group.id]
+		if seated_slots.has(key):
+			for cell_position in seated_slots[key]:
+				points.append(_cell_center_px(cell_position))
+		else:
+			for cell_position in SeatingGeometry.table_slot_positions(venue_object, group.size):
+				points.append(_cell_center_px(cell_position))
+		return points
+	if at_bar and venue_object != null:
+		for cell_position in _bar_member_cells(group, venue_object):
+			points.append(_cell_center_px(cell_position))
+		return points
+	var center_px := _cell_center_px(center)
+	for offset in _formation_offsets(group.size):
+		points.append(center_px + offset)
+	return points
+
+
+func _bar_member_cells(group: GuestGroup, bar: VenueObject) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	var slots := SeatingGeometry.bar_slot_positions(bar)
+	if slots.is_empty():
+		return result
+	if group.bar_slot_indices.size() == group.size:
+		for slot_index in group.bar_slot_indices:
+			result.append(slots[posmod(int(slot_index), slots.size())])
+		return result
+	var anchor := SeatingGeometry.nearest_bar_slot_index(bar, group.position, slots)
+	if anchor < 0:
+		anchor = 0
+	for i in group.size:
+		result.append(slots[(anchor + i) % slots.size()])
+	return result
+
+
+func _formation_offsets(count: int) -> Array[Vector2]:
+	var offsets: Array[Vector2] = []
+	for i in count:
+		var column := i % 3
+		var row := i / 3
+		offsets.append(Vector2((column - 1) * 19.0, row * 19.0 - 6.0))
+	return offsets
+
+
+func _build_table_seat_positions() -> Dictionary:
+	var result: Dictionary = {}
+	if simulation == null:
+		return result
+	var table_groups: Dictionary = {}
+	for raw_group in simulation.state.groups.values():
+		var group: GuestGroup = raw_group
+		if group.state != GuestGroup.State.SEATED:
+			continue
+		var venue_object := layout.find_object(group.seat_object_id)
+		if venue_object == null or not venue_object.is_table():
+			continue
+		if not table_groups.has(venue_object.id):
+			table_groups[venue_object.id] = []
+		(table_groups[venue_object.id] as Array).append(group)
+	for object_id in table_groups:
+		var venue_object := layout.find_object(int(object_id))
+		var groups: Array = table_groups[object_id]
+		groups.sort_custom(func(a: GuestGroup, b: GuestGroup) -> bool: return a.id < b.id)
+		var total_persons := 0
+		for raw_group in groups:
+			total_persons += (raw_group as GuestGroup).size
+		var slots := SeatingGeometry.table_slot_positions(venue_object, total_persons)
+		if slots.is_empty():
+			continue
+		var cursor := 0
+		for raw_group in groups:
+			var group: GuestGroup = raw_group
+			var positions: Array[Vector2] = []
+			for i in group.size:
+				positions.append(slots[(cursor + i) % slots.size()])
+			result["%d:%d" % [venue_object.id, group.id]] = positions
+			cursor += group.size
+	return result
+
+
+func _is_guest_walking(group: GuestGroup) -> bool:
+	return group.state == GuestGroup.State.WALKING_IN \
+		or group.state == GuestGroup.State.WALKING_TO_SEAT \
+		or group.state == GuestGroup.State.LEAVING
+
+
+func _is_waitress_walking(waitress: Waitress) -> bool:
+	if waitress.state == Waitress.State.WALK_TO_TABLE \
+			or waitress.state == Waitress.State.WALK_TO_BAR \
+			or waitress.state == Waitress.State.DELIVER_BATCH:
+		return true
+	return false
+
+
+func _walk_pose(entity_id: int, member_index: int) -> Dictionary:
+	var clip := MotionLibrary.get_clip("walk_pulse")
+	var phase := float((entity_id * 37 + member_index * 19) % 100) / 100.0
+	return clip.sample(_anim_time, phase)
+
+
+func _draw_person_icon(texture: Texture2D, point: Vector2, base_size: float, pose: Dictionary,
+		fallback_color: Color, fallback_radius: float, backdrop_color: Color, backdrop_scale: float) -> void:
+	var scale_vec: Vector2 = pose.get("scale", Vector2.ONE)
+	if scale_vec.x <= 0.001 or scale_vec.y <= 0.001:
 		return
-	draw_circle(point, icon_size * 0.48, Color(0.02, 0.02, 0.05, 0.65))
-	draw_texture_rect(texture, Rect2(point - Vector2(icon_size, icon_size) * 0.5, Vector2(icon_size, icon_size)), false)
+	var offset: Vector2 = pose.get("offset", Vector2.ZERO)
+	var rotation := float(pose.get("rotation", 0.0))
+	var alpha := float(pose.get("alpha", 1.0))
+	var screen_center := _render_offset + (point + offset) * _render_scale
+	draw_set_transform(screen_center, rotation,
+		Vector2(_render_scale * scale_vec.x, _render_scale * scale_vec.y))
+	if texture != null:
+		draw_circle(Vector2.ZERO, base_size * backdrop_scale,
+			Color(backdrop_color.r, backdrop_color.g, backdrop_color.b, backdrop_color.a * alpha))
+		draw_texture_rect(texture, Rect2(-Vector2(base_size, base_size) * 0.5, Vector2(base_size, base_size)),
+			false, Color(1.0, 1.0, 1.0, alpha))
+	else:
+		draw_circle(Vector2.ZERO, fallback_radius,
+			Color(fallback_color.r, fallback_color.g, fallback_color.b, fallback_color.a * alpha))
+		draw_arc(Vector2.ZERO, fallback_radius, 0.0, TAU, 14,
+			Color(0.02, 0.02, 0.02, 0.85 * alpha), 1.0, true)
+	draw_set_transform(_render_offset, 0.0, Vector2(_render_scale, _render_scale))
 
 
 func _draw_group_badge(anchor: Vector2, size: int, font: Font) -> void:
@@ -323,19 +460,36 @@ func _draw_waitresses() -> void:
 	for raw_waitress in simulation.state.waitresses.values():
 		var waitress: Waitress = raw_waitress
 		var center := _cell_center_px(waitress.prev_position.lerp(waitress.position, alpha) if simulation.clock.running else waitress.position)
+		center = _waitress_draw_center(waitress, center)
 		var icon_size := 22.0
-		var icon_rect := Rect2(center - Vector2(icon_size, icon_size) * 0.5, Vector2(icon_size, icon_size))
-		draw_circle(center, icon_size * 0.55, Color(0.08, 0.14, 0.18, 0.9))
-		if _waitress_icon != null:
-			draw_texture_rect(_waitress_icon, icon_rect, false)
-		else:
-			draw_rect(icon_rect, Color(0.12, 0.2, 0.24))
+		var pose: Dictionary = _walk_pose(1000 + waitress.id, 0) if _is_waitress_walking(waitress) else {}
+		_draw_person_icon(_waitress_icon, center, icon_size, pose, Color(0.12, 0.2, 0.24), 5.5,
+			Color(0.08, 0.14, 0.18, 0.9), 0.55)
 		draw_arc(center, icon_size * 0.56, 0.0, TAU, 24, WAITRESS_COLOR, 1.8, true)
 		draw_string(font, center + Vector2(-14, -icon_size * 0.5 - 4.0), "W%d" % waitress.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, WAITRESS_COLOR)
 		if not waitress.carrying.is_empty():
 			draw_string(font, center + Vector2(icon_size * 0.35, icon_size * 0.35), "x%d" % waitress.carrying.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.4, 1.0, 0.8))
 		if selected_type == "waitress" and selected_id == waitress.id:
 			draw_arc(center, icon_size * 0.72, 0.0, TAU, 24, Color(1, 1, 1, 0.9), 2.0, true)
+
+
+func _waitress_draw_center(waitress: Waitress, center: Vector2) -> Vector2:
+	# Idle staff stand just outside the ring of bar guests so their icons
+	# never sit on top of a guest's bar slot.
+	if _is_waitress_walking(waitress):
+		return center
+	var bar := layout.get_bar()
+	if bar == null:
+		return center
+	var cell := float(layout.venue_grid.cell_size_px)
+	var bar_center := _cell_center_px(bar.center_cells())
+	var half := Vector2(bar.footprint) * cell * 0.5
+	var rel := center - bar_center
+	var outer := half + Vector2.ONE * cell * 1.1
+	if absf(rel.x) > outer.x or absf(rel.y) > outer.y:
+		return center
+	var outward := rel.normalized() if rel.length() > 0.01 else Vector2(0.0, 1.0)
+	return center + outward * cell * 0.65
 
 
 func _draw_markers() -> void:

@@ -43,6 +43,7 @@ var state: int = State.WALKING_IN
 var seat_object_id: int = -1
 var seat_kind: String = ""
 var seat_access_point: Vector2i = Vector2i(-1, -1)
+var bar_slot_indices: Array[int] = []
 var slot_index: int = -1
 var seat_target_position: Vector2 = Vector2.ZERO
 var created_at: float = 0.0

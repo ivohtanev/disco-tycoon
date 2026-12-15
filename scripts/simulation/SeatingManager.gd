@@ -169,7 +169,58 @@ func _make_bar_option(group: GuestGroup, bar: VenueObject, origin: Vector2i) -> 
 		"path_length": best_path.size(),
 		"shared": bar.occupied_persons > 0,
 		"access_point": best_point,
+		"bar_slot_indices": _pick_bar_slots(group, bar, best_point),
 	}
+
+
+func _pick_bar_slots(group: GuestGroup, bar: VenueObject, access_point: Vector2i) -> Array[int]:
+	# Every person gets an individual spot along the bar perimeter. Pick the
+	# free slots closest to the group's access point so a group stands together
+	# as separate people right next to the bar.
+	var slots := SeatingGeometry.bar_slot_positions(bar)
+	var count := slots.size()
+	var chosen: Array[int] = []
+	if count <= 0 or group.size <= 0:
+		return chosen
+	var used := _used_bar_slot_indices()
+	var anchor := SeatingGeometry.nearest_bar_slot_index(bar, Vector2(access_point) + Vector2(0.5, 0.5), slots)
+	if anchor < 0:
+		return chosen
+	var free: Array[int] = []
+	for i in count:
+		if not used.has(i):
+			free.append(i)
+	free.sort_custom(func(a: int, b: int) -> bool:
+		var da := _ring_slot_distance(a, anchor, count)
+		var db := _ring_slot_distance(b, anchor, count)
+		if not is_equal_approx(da, db):
+			return da < db
+		return _ring_slot_forward(a, anchor, count) < _ring_slot_forward(b, anchor, count)
+	)
+	for i in mini(group.size, free.size()):
+		chosen.append(free[i])
+	chosen.sort()
+	return chosen
+
+
+func _used_bar_slot_indices() -> Dictionary:
+	var used: Dictionary = {}
+	for raw_group in state.groups.values():
+		var other: GuestGroup = raw_group
+		if other.seat_kind != "bar":
+			continue
+		for slot in other.bar_slot_indices:
+			used[slot] = true
+	return used
+
+
+func _ring_slot_distance(a: int, anchor: int, count: int) -> int:
+	var raw := absi(a - anchor)
+	return mini(raw, count - raw)
+
+
+func _ring_slot_forward(a: int, anchor: int, count: int) -> int:
+	return posmod(a - anchor, count)
 
 
 func _used_bar_slots() -> Dictionary:
@@ -256,6 +307,10 @@ func _apply_assignment(group: GuestGroup, option: Dictionary) -> void:
 	var kind: String = option["kind"]
 	var was_waiting := group.state == GuestGroup.State.WAITING_FOR_SEAT
 	group.seat_access_point = Vector2i(-1, -1) if kind != "bar" else Vector2i(option.get("access_point", Vector2i(-1, -1)))
+	group.bar_slot_indices.clear()
+	if kind == "bar":
+		for slot in option.get("bar_slot_indices", []):
+			group.bar_slot_indices.append(int(slot))
 	if was_waiting:
 		group.total_wait_time += maxf(0.0, state.sim_time - group.wait_started_at)
 		state.add_counter(Metrics.WAIT_TIME_SUM, group.total_wait_time)

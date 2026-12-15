@@ -20,3 +20,15 @@ at <https://allsvgicons.com/pack/emojione/>.
 | `people/staff/staff_waitress.svg` | `woman` |
 | `people/staff/staff_bartender.svg` | `man` |
 | `people/staff/staff_dj.svg` | `man-dancing` |
+
+## Seated emotion icons
+
+| Game icon | Emoji One source icon |
+|---|---|
+| `people/emotions/emotion_dance.svg` | `woman-dancing` |
+| `people/emotions/emotion_dance_man.svg` | `man-dancing` |
+| `people/emotions/emotion_party.svg` | `party-popper` |
+| `people/emotions/emotion_laugh.svg` | `rolling-on-the-floor-laughing` |
+| `people/emotions/emotion_love.svg` | `smiling-face-with-heart-eyes` |
+| `people/emotions/emotion_toast.svg` | `clinking-glasses` |
+| `people/emotions/emotion_royal.svg` | `crown` |
