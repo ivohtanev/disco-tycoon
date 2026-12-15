@@ -1,0 +1,35 @@
+; Engine configuration file.
+; Nightclub Tycoon - Developer Mode Prototype
+; Generated for Godot 4.8
+
+config_version=5
+
+[application]
+
+config/name="Nightclub Tycoon"
+config/description="Nightclub Tycoon playable prototype with a Developer Mode balance sandbox."
+run/main_scene="res://scenes/main/MainMenu.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1680
+window/size/viewport_height=960
+window/size/window_width_override=1680
+window/size/window_height_override=960
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.04, 0.04, 0.06, 1)
+
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=true
+
+[physics]
+
+common/enable_pause_aware_picking=true

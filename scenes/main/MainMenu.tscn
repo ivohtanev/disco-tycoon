@@ -1,0 +1,81 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/app/MainMenuController.gd" id="1_app"]
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_app")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.027, 0.027, 0.059, 1)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="MenuBox" type="VBoxContainer" parent="Center"]
+layout_mode = 2
+theme_override_constants/separation = 14
+custom_minimum_size = Vector2(420, 0)
+
+[node name="Title" type="Label" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.133, 0.827, 0.933, 1)
+theme_override_font_sizes/font_size = 52
+text = "NIGHTCLUB"
+horizontal_alignment = 1
+
+[node name="TitleAccent" type="Label" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.957, 0.447, 0.714, 1)
+theme_override_font_sizes/font_size = 52
+text = "TYCOON"
+horizontal_alignment = 1
+
+[node name="Tagline" type="Label" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545, 0.576, 0.655, 1)
+theme_override_font_sizes/font_size = 15
+text = "Build the club. Fill the floor. Chase the night."
+horizontal_alignment = 1
+
+[node name="Gap" type="Control" parent="Center/MenuBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 18)
+
+[node name="PlayButton" type="Button" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "PLAY"
+
+[node name="DeveloperButton" type="Button" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "DEVELOPER MODE"
+
+[node name="QuitButton" type="Button" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "QUIT"
+
+[node name="Version" type="Label" parent="Center/MenuBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.361, 0.384, 0.455, 1)
+theme_override_font_sizes/font_size = 11
+text = "prototype 0.3 - Godot 4.8"
+horizontal_alignment = 1

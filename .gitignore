@@ -1,0 +1,6 @@
+# Godot cache and imported resources
+.godot/
+
+# OS/editor noise
+.DS_Store
+*.tmp

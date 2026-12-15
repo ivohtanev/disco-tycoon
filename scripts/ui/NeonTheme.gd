@@ -1,0 +1,76 @@
+class_name NeonTheme
+extends RefCounted
+
+## Neon-noir UI palette and theme builder for the player-facing mode.
+## Kept in code so the prototype needs no external theme resources.
+
+const BG := Color("#07070f")
+const PANEL := Color("#10101c")
+const PANEL_LIGHT := Color("#151527")
+const BORDER := Color("#262643")
+const TEXT := Color("#e6e9f2")
+const MUTED := Color("#8b93a7")
+const CYAN := Color("#22d3ee")
+const MAGENTA := Color("#f472b6")
+const LIME := Color("#a3e635")
+const GOLD := Color("#facc15")
+const RED := Color("#fb7185")
+
+
+static func build() -> Theme:
+	var theme := Theme.new()
+	theme.default_font_size = 14
+
+	var panel := _panel_style(PANEL, BORDER)
+	theme.set_stylebox("panel", "PanelContainer", panel)
+	theme.set_stylebox("panel", "Panel", panel)
+
+	var normal := _button_style(PANEL_LIGHT, BORDER)
+	var hover := _button_style(Color("#1b1b30"), CYAN)
+	var pressed := _button_style(Color("#0d2b33"), CYAN)
+	var disabled := _button_style(Color("#0c0c16"), Color("#1d1d33"))
+	theme.set_stylebox("normal", "Button", normal)
+	theme.set_stylebox("hover", "Button", hover)
+	theme.set_stylebox("pressed", "Button", pressed)
+	theme.set_stylebox("disabled", "Button", disabled)
+	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	theme.set_color("font_color", "Button", TEXT)
+	theme.set_color("font_hover_color", "Button", CYAN)
+	theme.set_color("font_pressed_color", "Button", CYAN)
+	theme.set_color("font_disabled_color", "Button", Color("#4a4f61"))
+	theme.set_font_size("font_size", "Button", 13)
+
+	theme.set_color("font_color", "Label", TEXT)
+	theme.set_color("font_color", "RichTextLabel", TEXT)
+
+	var scroll_bg := StyleBoxEmpty.new()
+	theme.set_stylebox("panel", "ScrollContainer", scroll_bg)
+	theme.set_stylebox("panel", "TabContainer", _panel_style(PANEL, BORDER))
+
+	return theme
+
+
+static func _panel_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+
+static func _button_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	return style
