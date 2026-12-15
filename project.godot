@@ -24,7 +24,8 @@ window/stretch/mode="canvas_items"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.04, 0.04, 0.06, 1)
+viewport/hdr_2d=true
+environment/defaults/default_clear_color=Color(0.015, 0.02, 0.04, 1)
 textures/canvas_textures/default_texture_filter=3
 
 [gui]

@@ -6,12 +6,17 @@ extends Control
 
 signal cell_clicked(cell: Vector2i, button: int)
 
-const BG_COLOR := Color(0.035, 0.035, 0.06)
-const VENUE_COLOR := Color(0.055, 0.055, 0.09)
-const GRID_COLOR := Color(0.1, 0.1, 0.16)
-const BLOCKED_COLOR := Color(0.24, 0.07, 0.11, 0.55)
-const ACCESS_COLOR := Color(0.95, 0.8, 0.3, 0.9)
-const ENTRANCE_COLOR := Color(0.4, 0.95, 0.7)
+const BG_COLOR := Color("#04050A")
+const VENUE_COLOR := Color("#070912")
+const GRID_COLOR := Color(0.08, 0.11, 0.20, 0.35)
+const BOUNDARY_COLOR := Color("#8FD8FF")
+const BLOCKED_COLOR := Color(0.55, 0.08, 0.16, 0.35)
+const ACCESS_COLOR := Color(0.35, 0.85, 1.0, 0.5)
+const ENTRANCE_COLOR := Color("#4ADE80")
+const BAR_COLOR := Color("#2DE2E6")
+const TABLE_COLOR := Color("#A3E635")
+const VIP_COLOR := Color("#FF2A6D")
+const DJ_COLOR := Color("#A78BFA")
 const ROUTE_GUEST_COLOR := Color(0.4, 0.8, 1.0, 0.22)
 
 const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
@@ -66,7 +71,28 @@ func _ready() -> void:
 	_vignette = ShaderMaterial.new()
 	_vignette.shader = VIGNETTE_SHADER
 	material = _vignette
+	_setup_environment()
 	_load_people_icons()
+
+
+func _setup_environment() -> void:
+	# 2D bloom: HDR 2D is enabled in project settings, so colors above 1.0
+	# bloom through this environment with the canvas as the background.
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_CANVAS
+	environment.glow_enabled = true
+	environment.glow_normalized = true
+	environment.glow_intensity = 0.85
+	environment.glow_strength = 1.0
+	environment.glow_bloom = 0.05
+	environment.glow_hdr_threshold = 1.0
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	environment.adjustment_enabled = true
+	environment.adjustment_contrast = 1.06
+	environment.adjustment_saturation = 1.08
+	var world_environment := WorldEnvironment.new()
+	world_environment.environment = environment
+	add_child(world_environment)
 
 
 func _load_people_icons() -> void:
@@ -221,6 +247,7 @@ func _draw() -> void:
 	draw_set_transform(offset, 0.0, Vector2(scale_factor, scale_factor))
 	draw_rect(Rect2(Vector2.ZERO, pixel_size), VENUE_COLOR)
 	_draw_grid()
+	_draw_boundary(pixel_size)
 	_draw_objects()
 	_draw_routes()
 	_draw_groups()
@@ -274,16 +301,34 @@ func _draw_grid() -> void:
 	draw_multiline(lines, GRID_COLOR, 1.0)
 
 
+func _hdr(color: Color, boost: float) -> Color:
+	return Color(color.r * boost, color.g * boost, color.b * boost, color.a)
+
+
+func _draw_boundary(pixel_size: Vector2) -> void:
+	var rect := Rect2(Vector2.ZERO, pixel_size)
+	var glow := _hdr(BOUNDARY_COLOR, 1.8)
+	draw_rect(rect.grow(5.0), Color(BOUNDARY_COLOR, 0.06), false, 10.0)
+	draw_rect(rect.grow(1.5), Color(BOUNDARY_COLOR, 0.18), false, 4.0)
+	draw_rect(rect, glow, false, 1.5)
+	var arm := 18.0
+	for corner in [Vector2.ZERO, Vector2(pixel_size.x, 0.0), Vector2(0.0, pixel_size.y), pixel_size]:
+		var dir_x := 1.0 if corner.x <= 0.0 else -1.0
+		var dir_y := 1.0 if corner.y <= 0.0 else -1.0
+		draw_line(corner, corner + Vector2(arm * dir_x, 0.0), glow, 3.0)
+		draw_line(corner, corner + Vector2(0.0, arm * dir_y), glow, 3.0)
+
+
 func _object_color(type: int) -> Color:
 	match type:
 		VenueObject.Type.BAR:
-			return Color(0.22, 0.74, 0.97)
+			return BAR_COLOR
 		VenueObject.Type.TABLE:
-			return Color(0.64, 0.9, 0.2)
+			return TABLE_COLOR
 		VenueObject.Type.VIP:
-			return Color(0.96, 0.45, 0.71)
+			return VIP_COLOR
 		VenueObject.Type.DJ:
-			return Color(0.65, 0.55, 0.98)
+			return DJ_COLOR
 	return Color(0.6, 0.6, 0.6)
 
 
@@ -293,27 +338,73 @@ func _draw_objects() -> void:
 	for venue_object in layout.objects:
 		var color := _object_color(venue_object.type)
 		var rect := _cell_rect(venue_object.cell, venue_object.footprint)
-		draw_rect(rect, Color(color.r, color.g, color.b, 0.09))
-		draw_rect(rect, color, false, 2.0)
+		_draw_object_frame(rect, color, venue_object.type)
 		var label := "%s #%d" % [venue_object.type_name(), venue_object.id]
-		if venue_object.is_table():
-			label += "  %d/%d" % [venue_object.occupied_persons, venue_object.capacity]
-		elif venue_object.type == VenueObject.Type.BAR:
+		if venue_object.is_table() or venue_object.type == VenueObject.Type.BAR:
 			label += "  %d/%d" % [venue_object.occupied_persons, venue_object.capacity]
 		if minimal_labels:
 			label = venue_object.type_name().to_upper()
-		draw_string(font, rect.position + Vector2(6, 18), label, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 10, 13, color)
+		draw_string(font, rect.position + Vector2(8.0, rect.size.y - 8.0), label,
+			HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 12.0, 11, Color(color, 0.85))
 		if show_access:
 			for access_point in venue_object.access_points:
 				var center := _cell_center_px(Vector2(access_point) + Vector2(0.5, 0.5))
-				draw_circle(center, 2.5, ACCESS_COLOR)
+				draw_circle(center, 1.8, ACCESS_COLOR)
 		if venue_object.id == selected_object_id:
-			draw_rect(rect.grow(4.0), Color(1, 1, 1, 0.95), false, 2.5)
+			draw_rect(rect.grow(5.0), Color(1, 1, 1, 0.95), false, 2.0)
+	_draw_entrance()
 
-	var entrance_rect := _cell_rect(layout.entrance)
-	draw_rect(entrance_rect, Color(ENTRANCE_COLOR.r, ENTRANCE_COLOR.g, ENTRANCE_COLOR.b, 0.14))
-	draw_rect(entrance_rect, ENTRANCE_COLOR, false, 2.0)
-	draw_string(font, entrance_rect.position + Vector2(4, entrance_rect.size.y - 5), "IN", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ENTRANCE_COLOR)
+
+func _draw_object_frame(rect: Rect2, color: Color, type: int) -> void:
+	var glow := _hdr(color, 1.7)
+	draw_rect(rect, Color(0.0, 0.0, 0.0, 0.92))
+	draw_rect(rect.grow(4.0), Color(color, 0.07), false, 8.0)
+	draw_rect(rect.grow(1.5), Color(color, 0.20), false, 4.0)
+	draw_rect(rect, glow, false, 1.5)
+	draw_rect(rect.grow(-4.0), Color(color, 0.28), false, 1.0)
+	var inner := rect.grow(-8.0)
+	match type:
+		VenueObject.Type.BAR:
+			draw_line(Vector2(inner.position.x, inner.position.y),
+				Vector2(inner.end.x, inner.position.y), Color(color, 0.9), 2.0)
+			for i in 5:
+				var x := lerpf(inner.position.x + 6.0, inner.end.x - 6.0, float(i) / 4.0)
+				draw_circle(Vector2(x, inner.position.y + 7.0), 1.4, Color(color, 0.7))
+		VenueObject.Type.TABLE, VenueObject.Type.VIP:
+			var center := rect.get_center()
+			draw_ellipse(center, inner.size.x * 0.32, inner.size.y * 0.28,
+				Color(color, 0.5), false, 1.0, true)
+			if type == VenueObject.Type.VIP:
+				var diamond := minf(inner.size.x, inner.size.y) * 0.2
+				draw_polyline(PackedVector2Array([
+					center + Vector2(0.0, -diamond), center + Vector2(diamond, 0.0),
+					center + Vector2(0.0, diamond), center + Vector2(-diamond, 0.0),
+					center + Vector2(0.0, -diamond),
+				]), Color(color, 0.85), 1.0, true)
+		VenueObject.Type.DJ:
+			var bar_gap := 4.0
+			var bars := 6
+			var total := float(bars) * bar_gap
+			for i in bars:
+				var level := 0.25 + 0.75 * absf(sin(_anim_time * 2.0 + float(i) * 0.9))
+				var height := inner.size.y * level
+				var x := rect.get_center().x - total * 0.5 + float(i) * bar_gap
+				draw_line(Vector2(x, inner.end.y), Vector2(x, inner.end.y - height),
+					Color(color, 0.8), 2.5)
+
+
+func _draw_entrance() -> void:
+	var rect := _cell_rect(layout.entrance)
+	var center := rect.get_center()
+	draw_rect(rect, Color(ENTRANCE_COLOR, 0.08))
+	draw_rect(rect, Color(ENTRANCE_COLOR, 0.45), false, 1.0)
+	for i in 2:
+		var x := center.x - 4.0 + float(i) * 6.0
+		draw_polyline(PackedVector2Array([
+			Vector2(x - 3.0, center.y - 6.0),
+			Vector2(x + 3.0, center.y),
+			Vector2(x - 3.0, center.y + 6.0),
+		]), ENTRANCE_COLOR, 1.5, true)
 
 
 func _draw_routes() -> void:
