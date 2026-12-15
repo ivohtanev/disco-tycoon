@@ -17,6 +17,9 @@ var priority: ServicePriorityCalculator
 
 const IDLE_RECHECK_SECONDS := 0.5
 const WAIT_POLL_SECONDS := 0.5
+const GOLDEN_ANGLE := 2.399963
+
+var _idle_cells: Dictionary = {}
 
 
 func _init(config_manager: ConfigManager, rng_service: SimulationRng, simulation_state: SimulationState,
@@ -36,6 +39,7 @@ func _init(config_manager: ConfigManager, rng_service: SimulationRng, simulation
 func reset() -> void:
 	_release_all_waitresses()
 	state.waitresses.clear()
+	_idle_cells.clear()
 	sync_waitresses()
 
 
@@ -56,6 +60,7 @@ func sync_waitresses() -> void:
 		var remove_id: int = ids[ids.size() - 1]
 		_release_waitress(state.waitresses[remove_id])
 		state.waitresses.erase(remove_id)
+		_idle_cells.erase(remove_id)
 		logger.log("service", "waitress", remove_id, "Waitress removed", {"desired": desired})
 	while state.waitresses.size() < desired:
 		_spawn_waitress()
@@ -65,10 +70,11 @@ func _spawn_waitress() -> void:
 	var waitress := Waitress.new()
 	waitress.id = state.next_waitress_id
 	state.next_waitress_id += 1
-	var spawn_cell := _bar_idle_cell()
+	var spawn_cell := _idle_cell_for(waitress.id)
 	waitress.position = Vector2(spawn_cell) + Vector2(0.5, 0.5)
 	waitress.prev_position = waitress.position
 	waitress.cell = spawn_cell
+	waitress.idle_cell = spawn_cell
 	waitress.state = Waitress.State.IDLE
 	waitress.timer = 0.25
 	waitress.speed_cells_per_sec = _speed_cells_per_sec()
@@ -204,7 +210,7 @@ func _select_task(w: Waitress) -> void:
 		w.bar_task_mode = "pickup"
 		w.target_order_id = task["order"].id
 		w.target_object_id = layout.get_bar().id if layout.get_bar() != null else -1
-		if not _route_to_object(w, layout.get_bar()):
+		if not _route_to_bar(w):
 			_release_task(w, "bar unreachable")
 			return
 		w.state = Waitress.State.WALK_TO_BAR
@@ -429,11 +435,31 @@ func _go_to_bar(w: Waitress, mode: String) -> void:
 	if bar == null:
 		_block(w, "bar missing")
 		return
-	if not _route_to_object(w, bar):
+	if not _route_to_bar(w):
 		_block(w, "bar unreachable")
 		return
 	w.bar_task_mode = mode
 	w.state = Waitress.State.WALK_TO_BAR
+
+
+func _route_to_bar(w: Waitress) -> bool:
+	var idle := _idle_cell_for(w.id)
+	w.idle_cell = idle
+	return _route_to_cell(w, idle)
+
+
+func _route_to_cell(w: Waitress, cell: Vector2i) -> bool:
+	if layout.venue_grid == null or cell == Vector2i(-1, -1):
+		return false
+	var origin := Vector2i(floori(w.position.x), floori(w.position.y))
+	var path := layout.pathfinding.find_path(origin, cell)
+	if path.is_empty():
+		return false
+	w.path.clear()
+	for step in path:
+		w.path.append(step)
+	w.path_index = 1 if w.path.size() > 1 else 0
+	return true
 
 
 func _on_reached_bar(w: Waitress) -> void:
@@ -635,28 +661,84 @@ func release_order_claim(order_id: int) -> void:
 			order.waitress_id = -1
 
 
-func _bar_idle_cell() -> Vector2i:
+func _idle_cell_for(waitress_id: int) -> Vector2i:
+	if _idle_cells.has(waitress_id):
+		var cached: Vector2i = _idle_cells[waitress_id]
+		if layout.venue_grid.is_walkable(cached) and _cell_near_bar(cached):
+			return cached
+		_idle_cells.erase(waitress_id)
 	var bar := layout.get_bar()
-	if bar == null or bar.access_points.is_empty():
+	if bar == null:
 		return layout.entrance
-	var center_x := float(bar.cell.x) + float(bar.footprint.x) * 0.5
-	var best := bar.access_points[0]
-	var best_key := -INF
-	for point in bar.access_points:
-		# Prefer the front row of the bar, then the point closest to its center.
-		var key := float(point.y) * 100.0 - absf(float(point.x) + 0.5 - center_x)
-		if key > best_key:
-			best_key = key
-			best = point
-	return best
+	# Spread staff around the bar on the second ring, outside the guest slots.
+	var candidates := _staff_cells(bar)
+	if candidates.is_empty():
+		var fallback := bar.access_points[0] if not bar.access_points.is_empty() else layout.entrance
+		_idle_cells[waitress_id] = fallback
+		return fallback
+	var angle := PI * 0.5 + float(waitress_id) * GOLDEN_ANGLE
+	var look_at := bar.center_cells() + Vector2(cos(angle), sin(angle)) * 4.0
+	var sorted := candidates.duplicate()
+	sorted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return (Vector2(a) + Vector2(0.5, 0.5)).distance_squared_to(look_at) \
+			< (Vector2(b) + Vector2(0.5, 0.5)).distance_squared_to(look_at)
+	)
+	var reserved := _reserved_idle_cells(waitress_id)
+	var chosen: Vector2i = sorted[0]
+	for candidate in sorted:
+		if not reserved.has(candidate):
+			chosen = candidate
+			break
+	_idle_cells[waitress_id] = chosen
+	return chosen
 
 
-func _at_bar(w: Waitress) -> bool:
+func _staff_cells(bar: VenueObject) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	var radius := 2
+	for x in range(bar.cell.x - radius, bar.cell.x + bar.footprint.x + radius):
+		for y in range(bar.cell.y - radius, bar.cell.y + bar.footprint.y + radius):
+			var cell := Vector2i(x, y)
+			if not layout.venue_grid.is_walkable(cell):
+				continue
+			if bar.access_points.has(cell):
+				continue
+			var point := Vector2(cell) + Vector2(0.5, 0.5)
+			var closest := Vector2(
+				clampf(point.x, float(bar.cell.x), float(bar.cell.x + bar.footprint.x)),
+				clampf(point.y, float(bar.cell.y), float(bar.cell.y + bar.footprint.y)))
+			var distance := point.distance_to(closest)
+			if distance < 1.5 or distance > 3.2:
+				continue
+			cells.append(cell)
+	return cells
+
+
+func _reserved_idle_cells(except_id: int) -> Dictionary:
+	var reserved: Dictionary = {}
+	for raw_id in _idle_cells.keys():
+		var id := int(raw_id)
+		if id == except_id or not state.waitresses.has(id):
+			continue
+		reserved[_idle_cells[raw_id]] = true
+	return reserved
+
+
+func _cell_near_bar(cell: Vector2i) -> bool:
 	var bar := layout.get_bar()
 	if bar == null:
 		return false
-	var cell := Vector2i(floori(w.position.x), floori(w.position.y))
-	return bar.access_points.has(cell)
+	var rect := Rect2(Vector2(bar.cell), Vector2(bar.footprint))
+	var point := Vector2(cell) + Vector2(0.5, 0.5)
+	var closest := Vector2(
+		clampf(point.x, rect.position.x, rect.end.x),
+		clampf(point.y, rect.position.y, rect.end.y))
+	return point.distance_to(closest) <= 4.0
+
+
+func _at_bar(w: Waitress) -> bool:
+	var idle := _idle_cell_for(w.id)
+	return w.position.distance_to(Vector2(idle) + Vector2(0.5, 0.5)) < 0.6
 
 
 func _level2_instant_selection() -> bool:

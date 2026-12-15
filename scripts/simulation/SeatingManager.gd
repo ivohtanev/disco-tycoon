@@ -121,6 +121,13 @@ func _make_option(group: GuestGroup, venue_object: VenueObject, kind: String, or
 	var route := layout.pathfinding.path_to_object(origin, venue_object)
 	if not route["reachable"] or route["path"].is_empty():
 		return {}
+	var slot_count := maxi(group.size, venue_object.capacity)
+	var slots := SeatingGeometry.table_slot_positions(venue_object, slot_count)
+	var anchor := SeatingGeometry.nearest_slot_index(slots, Vector2(route["target"]) + Vector2(0.5, 0.5))
+	var chosen: Array[int] = SeatingGeometry.pick_ring_slots(slots.size(), _used_table_slot_indices(venue_object),
+		anchor, group.size)
+	if chosen.size() < group.size:
+		return {}
 	var score_data := _score_candidate(group, venue_object, kind, int(route["length"]))
 	return {
 		"kind": kind,
@@ -130,6 +137,7 @@ func _make_option(group: GuestGroup, venue_object: VenueObject, kind: String, or
 		"path": route["path"],
 		"path_length": route["length"],
 		"shared": venue_object.occupied_persons > 0,
+		"table_slot_indices": chosen,
 	}
 
 
@@ -139,6 +147,7 @@ func _make_bar_option(group: GuestGroup, bar: VenueObject, origin: Vector2i) -> 
 	var used := _used_bar_slots()
 	var best_path: Array[Vector2i] = []
 	var best_point := Vector2i(-1, -1)
+	var best_key := -INF
 	var fallback_path: Array[Vector2i] = []
 	var fallback_point := Vector2i(-1, -1)
 	for point in bar.access_points:
@@ -150,7 +159,14 @@ func _make_bar_option(group: GuestGroup, bar: VenueObject, origin: Vector2i) -> 
 			fallback_point = point
 		if used.has(point):
 			continue
-		if best_path.is_empty() or path.size() < best_path.size():
+		# Spread groups around the whole bar: prefer the free access point
+		# farthest from the spots already taken, then the shorter walk.
+		var spread := 999.0
+		for other in used.keys():
+			spread = minf(spread, Vector2(point).distance_to(Vector2(other)))
+		var key := spread * 4.0 - float(path.size()) * 0.15
+		if key > best_key:
+			best_key = key
 			best_path = path
 			best_point = point
 	if best_path.is_empty():
@@ -158,6 +174,9 @@ func _make_bar_option(group: GuestGroup, bar: VenueObject, origin: Vector2i) -> 
 		best_path = fallback_path
 		best_point = fallback_point
 	if best_path.is_empty():
+		return {}
+	var chosen: Array[int] = _pick_bar_slots(group, bar, best_point)
+	if chosen.size() < group.size:
 		return {}
 	var score_data := _score_candidate(group, bar, "bar", best_path.size())
 	return {
@@ -169,7 +188,7 @@ func _make_bar_option(group: GuestGroup, bar: VenueObject, origin: Vector2i) -> 
 		"path_length": best_path.size(),
 		"shared": bar.occupied_persons > 0,
 		"access_point": best_point,
-		"bar_slot_indices": _pick_bar_slots(group, bar, best_point),
+		"bar_slot_indices": chosen,
 	}
 
 
@@ -178,49 +197,55 @@ func _pick_bar_slots(group: GuestGroup, bar: VenueObject, access_point: Vector2i
 	# free slots closest to the group's access point so a group stands together
 	# as separate people right next to the bar.
 	var slots := SeatingGeometry.bar_slot_positions(bar)
-	var count := slots.size()
-	var chosen: Array[int] = []
-	if count <= 0 or group.size <= 0:
-		return chosen
-	var used := _used_bar_slot_indices()
-	var anchor := SeatingGeometry.nearest_bar_slot_index(bar, Vector2(access_point) + Vector2(0.5, 0.5), slots)
-	if anchor < 0:
-		return chosen
-	var free: Array[int] = []
-	for i in count:
-		if not used.has(i):
-			free.append(i)
-	free.sort_custom(func(a: int, b: int) -> bool:
-		var da := _ring_slot_distance(a, anchor, count)
-		var db := _ring_slot_distance(b, anchor, count)
-		if not is_equal_approx(da, db):
-			return da < db
-		return _ring_slot_forward(a, anchor, count) < _ring_slot_forward(b, anchor, count)
-	)
-	for i in mini(group.size, free.size()):
-		chosen.append(free[i])
-	chosen.sort()
-	return chosen
+	if slots.is_empty() or group.size <= 0:
+		return []
+	var anchor := SeatingGeometry.nearest_slot_index(slots, Vector2(access_point) + Vector2(0.5, 0.5))
+	return SeatingGeometry.pick_ring_slots(slots.size(), _used_bar_slot_indices(bar), anchor, group.size)
 
 
-func _used_bar_slot_indices() -> Dictionary:
+func _used_bar_slot_indices(bar: VenueObject) -> Dictionary:
 	var used: Dictionary = {}
+	var slots := SeatingGeometry.bar_slot_positions(bar)
 	for raw_group in state.groups.values():
 		var other: GuestGroup = raw_group
 		if other.seat_kind != "bar":
 			continue
-		for slot in other.bar_slot_indices:
-			used[slot] = true
+		if other.bar_slot_indices.size() == other.size:
+			for slot in other.bar_slot_indices:
+				used[slot] = true
+			continue
+		# Legacy or manually seated groups have no slot list yet: reserve a
+		# contiguous span around their access point so nobody overlaps them.
+		if other.seat_access_point == Vector2i(-1, -1) or slots.is_empty():
+			continue
+		var anchor := SeatingGeometry.nearest_slot_index(slots, Vector2(other.seat_access_point) + Vector2(0.5, 0.5))
+		for i in other.size:
+			used[posmod(anchor + i, slots.size())] = true
 	return used
 
 
-func _ring_slot_distance(a: int, anchor: int, count: int) -> int:
-	var raw := absi(a - anchor)
-	return mini(raw, count - raw)
-
-
-func _ring_slot_forward(a: int, anchor: int, count: int) -> int:
-	return posmod(a - anchor, count)
+func _used_table_slot_indices(venue_object: VenueObject) -> Dictionary:
+	var used: Dictionary = {}
+	var groups_at_table: Array[GuestGroup] = []
+	for raw_group in state.groups.values():
+		var other: GuestGroup = raw_group
+		if other.seat_kind == "bar" or other.seat_object_id != venue_object.id:
+			continue
+		groups_at_table.append(other)
+	groups_at_table.sort_custom(func(a: GuestGroup, b: GuestGroup) -> bool: return a.id < b.id)
+	var cursor := 0
+	for other in groups_at_table:
+		if other.table_slot_indices.size() == other.size:
+			for slot in other.table_slot_indices:
+				used[slot] = true
+			continue
+		# Legacy or manually seated groups reserve the next free slots.
+		for i in other.size:
+			while used.has(cursor):
+				cursor += 1
+			used[cursor] = true
+			cursor += 1
+	return used
 
 
 func _used_bar_slots() -> Dictionary:
@@ -308,9 +333,13 @@ func _apply_assignment(group: GuestGroup, option: Dictionary) -> void:
 	var was_waiting := group.state == GuestGroup.State.WAITING_FOR_SEAT
 	group.seat_access_point = Vector2i(-1, -1) if kind != "bar" else Vector2i(option.get("access_point", Vector2i(-1, -1)))
 	group.bar_slot_indices.clear()
+	group.table_slot_indices.clear()
 	if kind == "bar":
 		for slot in option.get("bar_slot_indices", []):
 			group.bar_slot_indices.append(int(slot))
+	else:
+		for slot in option.get("table_slot_indices", []):
+			group.table_slot_indices.append(int(slot))
 	if was_waiting:
 		group.total_wait_time += maxf(0.0, state.sim_time - group.wait_started_at)
 		state.add_counter(Metrics.WAIT_TIME_SUM, group.total_wait_time)
@@ -339,9 +368,52 @@ func _apply_assignment(group: GuestGroup, option: Dictionary) -> void:
 	group.state = GuestGroup.State.WALKING_TO_SEAT
 	group.seat_target_position = Vector2(group.path[group.path.size() - 1]) + Vector2(0.5, 0.5)
 	group.blocked_path = false
+	_plan_member_routes(group, venue_object)
 	state.add_counter(Metrics.SEAT_DECISIONS)
 	state.add_counter(Metrics.SEATING_TIME_SUM, state.sim_time - group.created_at)
 	state.add_counter(Metrics.SEATING_TIME_COUNT)
+
+
+func _plan_member_routes(group: GuestGroup, venue_object: VenueObject) -> void:
+	# Every member gets its own final slot and its own path there, so the
+	# group never teleports from the access point to the seats.
+	group.ensure_members()
+	var slot_positions: Array[Vector2] = []
+	var slot_indices: Array[int] = []
+	if group.seat_kind == "bar":
+		slot_positions = SeatingGeometry.bar_slot_positions(venue_object)
+		slot_indices = group.bar_slot_indices
+	else:
+		var slot_count := maxi(group.size, venue_object.capacity)
+		slot_positions = SeatingGeometry.table_slot_positions(venue_object, slot_count)
+		slot_indices = group.table_slot_indices
+	var formation := SeatingGeometry.formation_offsets(group.size)
+	var max_path := 1
+	for i in group.size:
+		var member := group.members[i]
+		member.seat_slot = slot_indices[i] if i < slot_indices.size() else -1
+		member.target_position = slot_positions[member.seat_slot] \
+			if member.seat_slot >= 0 and member.seat_slot < slot_positions.size() else group.seat_target_position
+		member.position = group.position + formation[i]
+		member.speed_factor = 0.9 + 0.2 * GuestMember.hash01(group.id, i)
+		member.arrived = false
+		var raw_cell := Vector2i(floori(member.position.x), floori(member.position.y))
+		var start_cell := layout.venue_grid.nearest_walkable(raw_cell)
+		var target_cell := layout.venue_grid.nearest_walkable(
+			Vector2i(floori(member.target_position.x), floori(member.target_position.y)))
+		if start_cell != Vector2i(-1, -1) and start_cell != raw_cell:
+			member.position = Vector2(start_cell) + Vector2(0.5, 0.5)
+		member.prev_position = member.position
+		member.path.clear()
+		if start_cell != Vector2i(-1, -1) and target_cell != Vector2i(-1, -1):
+			for cell in layout.pathfinding.find_path(start_cell, target_cell):
+				member.path.append(cell)
+		member.path_index = 1 if member.path.size() > 1 else 0
+		max_path = maxi(max_path, member.path.size())
+	for member in group.members:
+		# Farthest members start first so nobody has to pass a neighbour that
+		# already settled on its slot.
+		member.start_delay = float(max_path - member.path.size()) * 0.12 + float(member.index) * 0.02
 
 
 func _decide_no_seat(group: GuestGroup, reason: String) -> Dictionary:

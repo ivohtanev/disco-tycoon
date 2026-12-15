@@ -37,6 +37,7 @@ var state: int = State.IDLE
 var position: Vector2 = Vector2.ZERO
 var prev_position: Vector2 = Vector2.ZERO
 var cell: Vector2i = Vector2i.ZERO
+var idle_cell: Vector2i = Vector2i(-1, -1)
 var path: Array[Vector2i] = []
 var path_index: int = 0
 var speed_cells_per_sec: float = 2.5

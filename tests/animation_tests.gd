@@ -15,6 +15,10 @@ func _initialize() -> void:
 	_test_emotion_engine()
 	_test_bar_slot_distribution()
 	_test_table_slot_geometry()
+	_test_mixed_group_members()
+	_test_member_paths_to_bar()
+	_test_member_paths_to_shared_table()
+	_test_waitress_staff_spots()
 	if _failures == 0:
 		print("ALL ANIMATION TESTS PASSED  (%d checks)" % _checks)
 		quit(0)
@@ -202,3 +206,154 @@ func _test_table_slot_geometry() -> void:
 		for j in range(i + 1, vip_slots.size()):
 			min_distance = minf(min_distance, vip_slots[i].distance_to(vip_slots[j]))
 	check(min_distance >= 0.55, "VIP table slots stay separated for large groups")
+
+
+func _make_test_group(sim: SimulationController, segment_id: String, size: int) -> GuestGroup:
+	var config := sim.config
+	var raw := config.get_segment_by_id(segment_id)
+	var segment := GuestSegment.from_dict(raw)
+	var group := GuestGroup.new()
+	group.id = sim.state.next_group_id
+	sim.state.next_group_id += 1
+	group.segment_id = segment.id
+	group.size = size
+	group.budget_per_person = segment.budget_mean
+	group.remaining_budget = segment.budget_mean * size
+	group.preferences = {"bar": segment.bar_pref, "table": segment.table_pref, "vip": segment.vip_pref}
+	group.wealth_norm = 0.3
+	group.patience_total = 300.0
+	group.patience_remaining = 300.0
+	group.stay_total = 300.0
+	group.stay_remaining = 300.0
+	group.position = Vector2(sim.layout.entrance)
+	group.prev_position = group.position
+	group.state = GuestGroup.State.WALKING_IN
+	sim.state.groups[group.id] = group
+	return group
+
+
+func _test_mixed_group_members() -> void:
+	var config := ConfigManager.new()
+	var generator := GuestGenerator.new(config, SimulationRng.new(config.get_int("random_seed")))
+	var state := SimulationState.new()
+	var segment := generator.get_segment("medium")
+	check(segment != null, "the medium segment exists")
+	var mixed := false
+	for _i in 30:
+		var group := generator.build_group(state, segment, {})
+		check_eq(group.members.size(), group.size, "every group member is represented")
+		for member in group.members:
+			check(not member.segment_id.is_empty(), "each member has a people type")
+			if member.segment_id != group.segment_id:
+				mixed = true
+	check(mixed, "a group can mix different types of people")
+
+
+func _test_member_paths_to_bar() -> void:
+	var config := ConfigManager.new()
+	config.set_value("base_arrival_attempt_rate", 0.0)
+	var layout := LayoutManager.new(config)
+	layout.with_starting_layout()
+	var sim := SimulationController.new(config, layout)
+	var group := _make_test_group(sim, "medium", 3)
+	var result := sim.seating_manager.assign_seat(group)
+	check_eq(result.get("action", ""), "bar", "the group is assigned to the bar")
+	check_eq(group.members.size(), group.size, "the seated group has one member per person")
+	var targets: Dictionary = {}
+	for member in group.members:
+		check(member.seat_slot >= 0, "each member owns a bar slot")
+		check(not targets.has(member.seat_slot), "members never share one bar slot")
+		targets[member.seat_slot] = true
+		check(not member.path.is_empty(), "each member gets an individual path")
+	sim.start()
+	var ticks := 0
+	while group.state == GuestGroup.State.WALKING_TO_SEAT and ticks < 400:
+		sim.clock.step_once()
+		ticks += 1
+	check_eq(group.state, GuestGroup.State.STANDING_AT_BAR, "the group settles only after all members arrive")
+	check(group.all_members_arrived(), "all bar members finished their own paths")
+	for i in group.members.size():
+		var member := group.members[i]
+		check(member.position.distance_to(member.target_position) < 0.02,
+			"member %d stands on its assigned slot" % i)
+		for j in range(i + 1, group.members.size()):
+			check(member.position.distance_to(group.members[j].position) >= 0.45,
+				"settled bar members do not overlap")
+
+
+func _test_member_paths_to_shared_table() -> void:
+	var config := ConfigManager.new()
+	config.set_value("base_arrival_attempt_rate", 0.0)
+	config.set_value("shared_table_chance_pct", 100.0)
+	var layout := LayoutManager.new(config)
+	layout.add_object(VenueObject.Type.BAR, Vector2i(2, 2))
+	var table: VenueObject = layout.add_object(VenueObject.Type.TABLE, Vector2i(13, 6))["object"]
+	var sim := SimulationController.new(config, layout)
+	var first := _make_test_group(sim, "medium", 2)
+	var origin := Vector2i(floori(first.position.x), floori(first.position.y))
+	var first_option := sim.seating_manager._make_option(first, table, "table", origin)
+	check(not first_option.is_empty(), "a table option is reachable")
+	sim.seating_manager._apply_assignment(first, first_option)
+	check_eq(first.table_slot_indices.size(), first.size, "each table guest gets a slot index")
+	var first_indices := first.table_slot_indices.duplicate()
+	var second := _make_test_group(sim, "medium", 2)
+	var second_option := sim.seating_manager._make_option(second, table, "table", origin)
+	check(not second_option.is_empty(), "a shared table still has room")
+	sim.seating_manager._apply_assignment(second, second_option)
+	check_eq(first.table_slot_indices, first_indices, "an existing group keeps its table slots")
+	for slot in second.table_slot_indices:
+		check(not first_indices.has(slot), "shared table slots are never reused")
+	sim.start()
+	var ticks := 0
+	while (first.state == GuestGroup.State.WALKING_TO_SEAT
+			or second.state == GuestGroup.State.WALKING_TO_SEAT) and ticks < 400:
+		sim.clock.step_once()
+		ticks += 1
+	check_eq(first.state, GuestGroup.State.SEATED, "the first table group settles")
+	check_eq(second.state, GuestGroup.State.SEATED, "the second table group settles")
+	var all_points: Array[Vector2] = []
+	for group in [first, second]:
+		for member in (group as GuestGroup).members:
+			all_points.append(member.position)
+	for i in all_points.size():
+		for j in range(i + 1, all_points.size()):
+			check(all_points[i].distance_to(all_points[j]) >= 0.4,
+				"shared table guests do not overlap")
+
+
+func _test_waitress_staff_spots() -> void:
+	var config := ConfigManager.new()
+	config.set_value("waitress_count", 3)
+	var layout := LayoutManager.new(config)
+	layout.with_starting_layout()
+	var sim := SimulationController.new(config, layout)
+	sim.waitress_manager.sync_waitresses()
+	check_eq(sim.state.waitresses.size(), 3, "three waitresses are spawned")
+	var bar := layout.get_bar()
+	var spots: Dictionary = {}
+	for raw_waitress in sim.state.waitresses.values():
+		var waitress: Waitress = raw_waitress
+		check(waitress.idle_cell != Vector2i(-1, -1), "each waitress gets a staff spot")
+		check(layout.venue_grid.is_walkable(waitress.idle_cell), "staff spots are walkable")
+		check(not bar.access_points.has(waitress.idle_cell), "staff spots stay outside the guest ring")
+		check(not spots.has(waitress.idle_cell), "waitresses never share one staff spot")
+		spots[waitress.idle_cell] = true
+	var waitress: Waitress = sim.state.waitresses.values()[0]
+	var start := Vector2(layout.entrance) + Vector2(0.5, 0.5)
+	waitress.position = start
+	waitress.prev_position = start
+	sim.waitress_manager._return_home(waitress)
+	check_eq(waitress.state, Waitress.State.WALK_TO_BAR, "returning home is a real walk")
+	check_eq(waitress.path[waitress.path.size() - 1], waitress.idle_cell,
+		"the home path ends on the assigned staff spot")
+	var before := waitress.position
+	sim.waitress_manager._tick_waitress(waitress, 0.1)
+	check(waitress.position.distance_to(before) <= waitress.speed_cells_per_sec * 0.1 + 0.01,
+		"returning to the bar never teleports the waitress")
+	var ticks := 0
+	while (waitress.state != Waitress.State.IDLE or waitress.position.distance_to(
+			Vector2(waitress.idle_cell) + Vector2(0.5, 0.5)) > 0.01) and ticks < 600:
+		sim.waitress_manager._tick_waitress(waitress, 0.1)
+		ticks += 1
+	check(waitress.position.distance_to(Vector2(waitress.idle_cell) + Vector2(0.5, 0.5)) < 0.01,
+		"the waitress ends exactly on her staff spot")

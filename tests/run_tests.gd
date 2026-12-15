@@ -230,7 +230,10 @@ func test_initial_start_with_bar_only() -> void:
 	check_eq(sim.state.waitresses.size(), 1, "one waitress spawns from the start")
 	var waitress: Waitress = sim.state.waitresses.values()[0]
 	var bar: VenueObject = layout.get_bar()
-	check(bar.access_points.has(waitress.cell), "the starting waitress idles at a bar access point")
+	check(waitress.idle_cell != Vector2i(-1, -1), "the starting waitress gets a staff spot")
+	check(layout.venue_grid.is_walkable(waitress.idle_cell), "the staff spot is walkable")
+	check(not bar.access_points.has(waitress.idle_cell),
+		"the starting waitress idles outside the guest ring")
 
 	var result := sim.start()
 	check(bool(result.get("ok", false)), "simulation starts with a bar")
@@ -781,7 +784,9 @@ func test_service_unlock() -> void:
 	check_eq(sim.state.waitresses.size(), 1, "the bar spawns a waitress from the start")
 	check(sim.waitress_manager.service_unlocked(), "service unlocks with a bar")
 	var waitress: Waitress = sim.state.waitresses.values()[0]
-	check(bar.access_points.has(waitress.cell), "the waitress idles at the bar")
+	check(waitress.idle_cell != Vector2i(-1, -1) and layout.venue_grid.is_walkable(waitress.idle_cell),
+		"the waitress idles on a walkable staff spot")
+	check(not bar.access_points.has(waitress.idle_cell), "the staff spot stays outside the guest ring")
 
 	layout.add_object(VenueObject.Type.VIP, Vector2i(20, 6))
 	sim.waitress_manager.sync_waitresses()

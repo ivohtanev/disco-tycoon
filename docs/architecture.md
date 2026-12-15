@@ -171,12 +171,20 @@ suite asserts isolation explicitly.
 
 - `WALKING_IN` → walks the short entry path, then hands over to the seating
   manager;
-- `WALKING_TO_SEAT` → walks the A* path to the object's access point;
+- `WALKING_TO_SEAT` → the group anchor walks the A* path to the object's
+  access point while every member walks its own A* path to its own assigned
+  slot; the group settles only when all members have arrived;
 - `WAITING_FOR_SEAT` → patience drains, satisfaction falls, retries every 3 s,
   then probabilistically leaves after the patience threshold;
 - `SEATED` / `STANDING_AT_BAR` → stay countdown, repeat order timing, budget
   checks and satisfaction threshold;
-- `LEAVING` → routes to the entrance and finalizes departure.
+- `LEAVING` → the anchor routes to the entrance while members leave for their
+  own nearby entrance cells, then the group finalizes departure.
+
+Members are real entities (`GuestMember`): each one has its own people type,
+position, path and seat slot. A group shares budget, patience and decisions,
+but its people are pathfound and drawn individually. Start delays and a small
+separation rule keep icons from stacking while they walk.
 
 On departure the group is removed from state and telemetry; happy/unhappy
 counters and popularity feedback are applied. If no exit path exists, the guest
@@ -213,11 +221,19 @@ waiting forever. VIP refusal is probabilistic and depends on VIP preference,
 wealth and `refuse_vip_if_low_preference_pct`.
 
 Bar seating works differently: each group reserves its own free access point on
-the bar ring (`GuestGroup.seat_access_point`). The group walks to that cell and
-the spot stays reserved until the group leaves the venue, so guests form a ring
-of distinct spots around the bar instead of stacking on one cell. If the venue
-ever has more bar groups than access points, the nearest point is shared as a
-fallback.
+the bar ring (`GuestGroup.seat_access_point`). Access points are spread around
+the whole bar (farthest from the spots already taken, then shortest walk), so
+groups do not pile up on the entrance side. Every person then receives an
+individual bar slot from `SeatingGeometry.bar_slot_positions`
+(`GuestGroup.bar_slot_indices`), evenly spaced around the bar perimeter. Both
+the access point and the slots stay reserved until the group leaves the venue.
+
+Tables use the same per-person model. `SeatingGeometry.table_slot_positions`
+distributes slots around the table by equal arc length on an ellipse, so
+neighbours are evenly spaced even on wide VIP booths. A group's slot indices
+(`GuestGroup.table_slot_indices`) are allocated once and never reshuffled when
+another group joins the same shared table. Slot reservations are kept while a
+group is leaving, so a new group cannot take a spot a leaver still occupies.
 
 ## 7. Orders, bar and economy
 
@@ -245,11 +261,12 @@ REGISTER_ORDER → WAIT_FOR_READY → PICKUP_BATCH → DELIVER_BATCH`
 Additional states cover returning home, blocked retries and batch delivery to
 multiple tables.
 
-- Service is unlocked by the **bar**. Waitresses spawn at a bar access point
-  from the start and idle there; tables are not required to activate the
-  service. Removing the bar deactivates the service.
-- After a delivery batch the waitress returns to the bar (the home anchor). The
-  bar is also where she registers orders and picks up ready batches.
+- Service is unlocked by the **bar**. Waitresses spawn on distinct staff spots
+  on the second ring around the bar and idle there; tables are not required to
+  activate the service. Removing the bar deactivates the service.
+- After a delivery batch the waitress walks back to her own staff spot (the home
+  anchor). The bar is also where she registers orders and picks up ready
+  batches. Staff spots are real walk targets, so returning never teleports her.
 - `pickup_capacity` limits how many table orders are collected per trip;
   `delivery_capacity` limits how many picked-up orders can be carried. They are
   independent.
@@ -379,11 +396,17 @@ stay valid.
   including last decisions, route/target state and waitress task scores.
 - `VenueCanvas` interpolates entity positions between ticks using the clock's
   progress alpha, and draws objects, grid, blocked cells, routes, popularity
-  markers and selection highlights. Bar guests are drawn on the side of the bar
-  they reserved and spread along that edge; multi-person groups get an `xN`
-  badge. Payments create `style = "revenue"` markers that merge per group and
-  float upward above the payer as `+$` amounts. Access-point dots are a debug
-  toggle and are off by default.
+  markers and selection highlights. Guests are drawn per member with their own
+  people icon; bar guests sit on their individual bar slots and table guests on
+  their stable table slots. Multi-person groups get an `xN` badge. Payments
+  create `style = "revenue"` markers that merge per group and float upward above
+  the payer as `+$` amounts. Access-point dots are a debug toggle and are off by
+  default.
+- The presentation animation layer lives in `scripts/ui/animation/`:
+  `Easing` provides named curves, `MotionClip`/`MotionLibrary` reusable motion
+  shapes, `EmotionCatalog` data-driven emotions and `EmotionEngine` schedules
+  ambient poses plus icon-swap emotion bursts for seated groups. The engine has
+  its own deterministic RNG and never mutates simulation state.
 
 ## 13. Profiles and layout snapshot
 

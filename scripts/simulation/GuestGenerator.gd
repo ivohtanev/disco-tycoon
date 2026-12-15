@@ -139,7 +139,41 @@ func build_group(state: SimulationState, segment: GuestSegment, modifiers: Dicti
 	group.position = Vector2(0.0, 0.0)
 	group.prev_position = group.position
 	group.next_order_in = config.get_float("first_order_delay_sec")
+	_assign_member_segments(group)
 	return group
+
+
+func _assign_member_segments(group: GuestGroup) -> void:
+	# Members keep the group's shared budget but may look like different types
+	# of people, so a group reads as a real crowd instead of clones.
+	group.ensure_members(group.segment_id)
+	var base := get_segment(group.segment_id)
+	var base_budget := base.budget_mean if base != null else 50.0
+	for member in group.members:
+		member.segment_id = group.segment_id
+		if group.size <= 1:
+			continue
+		if GuestMember.hash01(group.id, member.index) < 0.6:
+			continue
+		var candidates: Array[GuestSegment] = []
+		var weights: Array[float] = []
+		var total := 0.0
+		for segment in segments:
+			if segment.special and not group.special:
+				continue
+			var gap := absf(segment.budget_mean - base_budget)
+			var weight := 1.0 / (1.0 + gap / 50.0)
+			candidates.append(segment)
+			weights.append(weight)
+			total += weight
+		if candidates.is_empty() or total <= 0.0:
+			continue
+		var roll := GuestMember.hash01(group.id * 31 + 7, member.index * 17 + 3) * total
+		for i in candidates.size():
+			roll -= weights[i]
+			if roll <= 0.0:
+				member.segment_id = candidates[i].id
+				break
 
 
 func generate_group(state: SimulationState, popularity: float, force_special: bool, modifiers: Dictionary) -> GuestGroup:

@@ -44,6 +44,8 @@ var seat_object_id: int = -1
 var seat_kind: String = ""
 var seat_access_point: Vector2i = Vector2i(-1, -1)
 var bar_slot_indices: Array[int] = []
+var table_slot_indices: Array[int] = []
+var members: Array[GuestMember] = []
 var slot_index: int = -1
 var seat_target_position: Vector2 = Vector2.ZERO
 var created_at: float = 0.0
@@ -74,6 +76,54 @@ func state_name() -> String:
 
 func persons() -> int:
 	return size
+
+
+func ensure_members(default_segment_id: String = "") -> void:
+	if members.size() == size:
+		return
+	var previous := members.duplicate()
+	members.clear()
+	var fallback := default_segment_id if not default_segment_id.is_empty() else segment_id
+	for i in size:
+		var member: GuestMember = previous[i] if i < previous.size() else GuestMember.new()
+		member.index = i
+		if member.segment_id.is_empty():
+			member.segment_id = fallback
+		if member.position == Vector2.ZERO:
+			member.position = position
+			member.prev_position = position
+		members.append(member)
+
+
+func member_segment_id(member_index: int) -> String:
+	if member_index >= 0 and member_index < members.size():
+		return members[member_index].segment_id
+	return segment_id
+
+
+func has_active_members() -> bool:
+	if members.size() != size:
+		return false
+	for member in members:
+		if member.has_route():
+			return true
+	return false
+
+
+func all_members_arrived() -> bool:
+	if members.size() != size:
+		return true
+	for member in members:
+		if not member.arrived:
+			return false
+	return true
+
+
+func member_positions() -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for member in members:
+		result.append(member.position)
+	return result
 
 
 func is_inside() -> bool:

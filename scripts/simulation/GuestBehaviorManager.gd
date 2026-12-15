@@ -3,8 +3,13 @@ extends RefCounted
 
 ## Guest state machine: walking, waiting, ordering, staying and leaving.
 ## It only mutates SimulationState and delegates orders to OrderManager.
+## Groups decide as one entity, but every person walks to its own seat slot
+## on its own path.
 
 signal group_departed(group: GuestGroup)
+
+const MEMBER_MIN_SEPARATION := 0.42
+const MEMBER_STUCK_LIMIT := 2.0
 
 var config: ConfigManager
 var rng: SimulationRng
@@ -39,6 +44,8 @@ func tick(delta: float) -> void:
 		if group.state == GuestGroup.State.DEPARTED or group.state == GuestGroup.State.REFUSED:
 			continue
 		group.prev_position = group.position
+		for member in group.members:
+			member.prev_position = member.position
 		_tick_group(group, delta)
 
 
@@ -49,7 +56,9 @@ func _tick_group(group: GuestGroup, delta: float) -> void:
 				group.path.clear()
 				group.path_index = 0
 		GuestGroup.State.WALKING_TO_SEAT:
-			if _move_group(group, delta):
+			var anchor_done := _move_group(group, delta)
+			var members_done := _move_members(group, delta)
+			if anchor_done and members_done:
 				_on_reached_seat(group)
 		GuestGroup.State.WAITING_FOR_SEAT:
 			_tick_waiting(group, delta)
@@ -61,6 +70,12 @@ func _tick_group(group: GuestGroup, delta: float) -> void:
 
 func _on_reached_seat(group: GuestGroup) -> void:
 	group.position = group.seat_target_position
+	for member in group.members:
+		if member.seat_slot < 0:
+			continue
+		member.position = member.target_position
+		member.prev_position = member.target_position
+		member.arrived = true
 	group.seated_at = state.sim_time
 	group.next_patience_check = state.sim_time
 	group.next_order_in = config.get_float("first_order_delay_sec")
@@ -148,10 +163,12 @@ func _start_leaving(group: GuestGroup, happy: bool) -> void:
 		var venue_object := layout.find_object(group.seat_object_id)
 		if venue_object != null:
 			venue_object.remove_group(group.id, group.size)
-		group.seat_object_id = -1
+		# Keep seat_object_id set while leaving so the table/bar slots stay
+		# reserved until the group is fully gone.
 	order_manager.cancel_group_orders(group, "guest leaving")
 	group.state = GuestGroup.State.LEAVING
 	group.happy_departure = happy
+	_plan_member_exits(group)
 	if not _route_to_entrance(group):
 		logger.log("pathfinding", "group", group.id, "No exit path; removing guest", {
 			"cell": Vector2i(floori(group.position.x), floori(group.position.y)),
@@ -169,7 +186,9 @@ func _tick_leaving(group: GuestGroup, delta: float) -> void:
 			state.add_counter(Metrics.BLOCKED_PATHS)
 			_finalize_departure(group)
 			return
-	if _move_group(group, delta):
+	var anchor_done := _move_group(group, delta)
+	var members_done := _move_members(group, delta)
+	if anchor_done and members_done:
 		_finalize_departure(group)
 
 
@@ -209,9 +228,7 @@ func _route_to_entrance(group: GuestGroup) -> bool:
 func _move_group(group: GuestGroup, delta: float) -> bool:
 	if group.path.is_empty() or group.path_index >= group.path.size():
 		return true
-	var cell_size := maxf(1.0, float(layout.venue_grid.cell_size_px))
-	var speed := config.get_float("guest_speed_px") * config.get_float("movement_speed_multiplier") / cell_size
-	var remaining := speed * delta
+	var remaining := _guest_speed_cells() * delta
 	while remaining > 0.0 and group.path_index < group.path.size():
 		var target := Vector2(group.path[group.path_index]) + Vector2(0.5, 0.5)
 		var distance := group.position.distance_to(target)
@@ -224,3 +241,125 @@ func _move_group(group: GuestGroup, delta: float) -> bool:
 			group.position += direction * remaining
 			remaining = 0.0
 	return group.path_index >= group.path.size()
+
+
+func _guest_speed_cells() -> float:
+	var cell_size := maxf(1.0, float(layout.venue_grid.cell_size_px))
+	return config.get_float("guest_speed_px") * config.get_float("movement_speed_multiplier") / cell_size
+
+
+func _move_members(group: GuestGroup, delta: float) -> bool:
+	if group.members.size() != group.size:
+		return true
+	var all_arrived := true
+	for member in group.members:
+		if member.arrived or not member.has_route():
+			continue
+		if member.start_delay > 0.0:
+			member.start_delay = maxf(0.0, member.start_delay - delta)
+			all_arrived = false
+			continue
+		if not _move_member(group, member, delta):
+			all_arrived = false
+	return all_arrived
+
+
+func _move_member(group: GuestGroup, member: GuestMember, delta: float) -> bool:
+	var remaining := _guest_speed_cells() * member.speed_factor * delta
+	var moved := false
+	while remaining > 0.0001:
+		var target := member.target_position
+		if member.path_index < member.path.size():
+			target = Vector2(member.path[member.path_index]) + Vector2(0.5, 0.5)
+		var distance := member.position.distance_to(target)
+		if distance <= 0.0001:
+			if member.path_index < member.path.size():
+				member.path_index += 1
+				continue
+			break
+		var step := minf(remaining, distance)
+		var candidate := member.position + (target - member.position) / distance * step
+		if not _member_space_free(group, member, candidate):
+			member.stuck_time += delta
+			if member.stuck_time < MEMBER_STUCK_LIMIT:
+				break
+		else:
+			member.stuck_time = 0.0
+		member.position = candidate
+		moved = true
+		remaining -= step
+	if member.path_index >= member.path.size() \
+			and member.position.distance_to(member.target_position) <= 0.02:
+		member.position = member.target_position
+		member.arrived = true
+	if moved:
+		member.stuck_time = 0.0
+	return member.arrived
+
+
+func _member_space_free(group: GuestGroup, member: GuestMember, candidate: Vector2) -> bool:
+	for other in group.members:
+		if other == member or other.arrived:
+			continue
+		if other.position.distance_to(candidate) < MEMBER_MIN_SEPARATION:
+			return false
+	# Keep separate groups from stacking into one icon while they walk.
+	for raw_group in state.groups.values():
+		var other_group: GuestGroup = raw_group
+		if other_group.id == group.id:
+			continue
+		for other in other_group.members:
+			if other.arrived or not other.has_route():
+				continue
+			if other.position.distance_to(candidate) < MEMBER_MIN_SEPARATION:
+				return false
+	return true
+
+
+func _plan_member_exits(group: GuestGroup) -> void:
+	if group.members.size() != group.size or not group.has_active_members():
+		return
+	var targets := _exit_targets(group.size)
+	var order: Array[int] = []
+	for i in group.size:
+		order.append(i)
+	var entrance_center := Vector2(layout.entrance) + Vector2(0.5, 0.5)
+	order.sort_custom(func(a: int, b: int) -> bool:
+		return group.members[a].position.distance_to(entrance_center) \
+			< group.members[b].position.distance_to(entrance_center)
+	)
+	for rank in order.size():
+		var member := group.members[order[rank]]
+		member.arrived = false
+		member.stuck_time = 0.0
+		member.start_delay = float(rank) * 0.1
+		member.target_position = targets[rank % targets.size()]
+		var start_cell := layout.venue_grid.nearest_walkable(
+			Vector2i(floori(member.position.x), floori(member.position.y)))
+		var target_cell := layout.venue_grid.nearest_walkable(
+			Vector2i(floori(member.target_position.x), floori(member.target_position.y)))
+		member.path.clear()
+		if start_cell != Vector2i(-1, -1) and target_cell != Vector2i(-1, -1):
+			for cell in layout.pathfinding.find_path(start_cell, target_cell):
+				member.path.append(cell)
+		member.path_index = 1 if member.path.size() > 1 else 0
+
+
+func _exit_targets(count: int) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	var cells: Array[Vector2i] = []
+	var radius := 0
+	while cells.size() < count and radius <= 6:
+		for dx in range(-radius, radius + 1):
+			for dy in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dy)) != radius:
+					continue
+				var cell := layout.entrance + Vector2i(dx, dy)
+				if layout.venue_grid.is_walkable(cell) and not cells.has(cell):
+					cells.append(cell)
+		radius += 1
+	for cell in cells:
+		result.append(Vector2(cell) + Vector2(0.5, 0.5))
+	if result.is_empty():
+		result.append(Vector2(layout.entrance) + Vector2(0.5, 0.5))
+	return result
