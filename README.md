@@ -1,5 +1,8 @@
 # Nightclub Tycoon
 
+Icons Pack:
+`https://allsvgicons.com/pack/emojione/`
+
 A Godot 4.8 prototype of **Nightclub Tycoon**: an incremental tycoon and
 management simulation about running one nightclub. The repository contains two
 front ends on top of the same simulation core:

@@ -1,0 +1,22 @@
+# UI Icons
+
+All UI icons in this directory come from the **Emoji One (Colored)** pack
+(version 2.3.0), downloaded via the Iconify API (`emojione` prefix), also listed
+at <https://allsvgicons.com/pack/emojione/>.
+
+- License: CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>)
+- Upstream: <https://github.com/EmojiTwo/emojitwo>
+- Grid: 64x64 SVG (`width`/`height` normalized to 64 for Godot import)
+
+## People icon mapping
+
+| Game icon | Emoji One source icon |
+|---|---|
+| `people/guests/guest_poor.svg` | `slightly-frowning-face` |
+| `people/guests/guest_low.svg` | `slightly-smiling-face` |
+| `people/guests/guest_medium.svg` | `grinning-face-with-smiling-eyes` |
+| `people/guests/guest_wealthy.svg` | `smiling-face-with-sunglasses` |
+| `people/guests/guest_vip_special.svg` | `princess` |
+| `people/staff/staff_waitress.svg` | `woman` |
+| `people/staff/staff_bartender.svg` | `man` |
+| `people/staff/staff_dj.svg` | `man-dancing` |

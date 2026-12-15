@@ -16,6 +16,17 @@ const WAITRESS_COLOR := Color(0.92, 0.98, 1.0)
 const ROUTE_GUEST_COLOR := Color(0.4, 0.8, 1.0, 0.22)
 const ROUTE_WAITRESS_COLOR := Color(0.4, 1.0, 0.85, 0.5)
 
+const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
+const STAFF_ICON_DIR := "res://assets/icons/people/staff/"
+const GUEST_ICON_FILES := {
+	"poor": "guest_poor.svg",
+	"low": "guest_low.svg",
+	"medium": "guest_medium.svg",
+	"wealthy": "guest_wealthy.svg",
+	"vip_special": "guest_vip_special.svg",
+}
+const WAITRESS_ICON_FILE := "staff_waitress.svg"
+
 var config: ConfigManager
 var layout: LayoutManager
 var simulation: SimulationController
@@ -30,12 +41,28 @@ var minimal_labels: bool = false
 var placement_center: bool = false
 
 var _segment_colors: Dictionary = {}
+var _guest_icons: Dictionary = {}
+var _waitress_icon: Texture2D = null
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(480, 320)
 	focus_mode = Control.FOCUS_NONE
+	_load_people_icons()
+
+
+func _load_people_icons() -> void:
+	_guest_icons.clear()
+	for segment_id in GUEST_ICON_FILES:
+		var path: String = GUEST_ICON_DIR + str(GUEST_ICON_FILES[segment_id])
+		if ResourceLoader.exists(path):
+			var texture := load(path) as Texture2D
+			if texture != null:
+				_guest_icons[segment_id] = texture
+	var waitress_path: String = STAFF_ICON_DIR + WAITRESS_ICON_FILE
+	if ResourceLoader.exists(waitress_path):
+		_waitress_icon = load(waitress_path) as Texture2D
 
 
 func setup(config_manager: ConfigManager, layout_manager: LayoutManager, controller: SimulationController) -> void:
@@ -223,10 +250,10 @@ func _draw_groups() -> void:
 		var at_bar := group.state == GuestGroup.State.STANDING_AT_BAR and venue_object != null
 		if seated:
 			center = venue_object.center_cells()
-			var radius := maxf(venue_object.footprint.x, venue_object.footprint.y) * 11.0
+			var ring_radius := maxf(venue_object.footprint.x, venue_object.footprint.y) * 12.0 + 4.0
 			for i in group.size:
 				var angle := TAU * float(i) / float(maxi(1, group.size)) - PI * 0.5
-				offsets.append(Vector2(cos(angle), sin(angle)) * radius)
+				offsets.append(Vector2(cos(angle), sin(angle)) * ring_radius)
 		elif at_bar:
 			# Stand side by side on the bar side the group walked up to, so
 			# several groups form a ring of people around the bar.
@@ -235,31 +262,45 @@ func _draw_groups() -> void:
 				outward = Vector2(0.0, 1.0)
 			outward = outward.normalized()
 			var tangent := Vector2(-outward.y, outward.x)
-			var spacing := 9.0
+			var spacing := 20.0
 			for i in group.size:
 				var along := (float(i) - (float(group.size) - 1.0) * 0.5) * spacing
-				offsets.append(outward * 6.0 + tangent * along)
+				offsets.append(outward * 11.0 + tangent * along)
 		else:
 			for i in group.size:
 				var column := i % 3
 				var row := i / 3
-				offsets.append(Vector2((column - 1) * 8.0, row * 8.0 - 4.0))
-		var radius := 4.0 + 2.5 * group.wealth_norm
+				offsets.append(Vector2((column - 1) * 19.0, row * 19.0 - 6.0))
+		var icon_size := 17.0 + 5.0 * group.wealth_norm
+		var fallback_radius := 4.0 + 2.5 * group.wealth_norm
+		var icon_radius := icon_size * 0.5
+		var guest_texture: Texture2D = _guest_icons.get(group.segment_id, null)
 		var center_px := _cell_center_px(center)
 		var top := 0.0
+		var extent := icon_radius
 		for offset in offsets:
 			var point := center_px + offset
-			draw_circle(point, radius, color)
-			draw_arc(point, radius, 0.0, TAU, 14, Color(0.02, 0.02, 0.02, 0.85), 1.0, true)
-			top = minf(top, offset.y - radius)
+			_draw_guest_icon(guest_texture, point, icon_size, color, fallback_radius)
+			top = minf(top, offset.y - icon_radius)
+			extent = maxf(extent, offset.length() + icon_radius)
 		if group.size > 1:
 			_draw_group_badge(center_px + Vector2(0.0, top - 4.0), group.size, font)
 		if selected_type == "group" and selected_id == group.id:
-			draw_arc(center_px, radius + 7.0, 0.0, TAU, 24, Color(1, 1, 1, 0.9), 2.0, true)
+			draw_arc(center_px, extent + 3.0, 0.0, TAU, 28, Color(1, 1, 1, 0.9), 2.0, true)
 		if group.state == GuestGroup.State.WAITING_FOR_SEAT:
-			draw_string(font, center_px + Vector2(-10, -12), "wait", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.75, 0.4, 0.9))
+			draw_string(font, center_px + Vector2(-11, -extent - 5.0), "wait", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.75, 0.4, 0.9))
 		if group.special:
-			draw_arc(center_px, radius + 5.0, 0.0, TAU, 18, Color(1, 0.9, 0.4, 0.8), 1.5, true)
+			draw_arc(center_px, extent + 2.0, 0.0, TAU, 24, Color(1, 0.9, 0.4, 0.8), 1.5, true)
+
+
+func _draw_guest_icon(texture: Texture2D, point: Vector2, icon_size: float,
+		fallback_color: Color, fallback_radius: float) -> void:
+	if texture == null:
+		draw_circle(point, fallback_radius, fallback_color)
+		draw_arc(point, fallback_radius, 0.0, TAU, 14, Color(0.02, 0.02, 0.02, 0.85), 1.0, true)
+		return
+	draw_circle(point, icon_size * 0.48, Color(0.02, 0.02, 0.05, 0.65))
+	draw_texture_rect(texture, Rect2(point - Vector2(icon_size, icon_size) * 0.5, Vector2(icon_size, icon_size)), false)
 
 
 func _draw_group_badge(anchor: Vector2, size: int, font: Font) -> void:
@@ -282,14 +323,19 @@ func _draw_waitresses() -> void:
 	for raw_waitress in simulation.state.waitresses.values():
 		var waitress: Waitress = raw_waitress
 		var center := _cell_center_px(waitress.prev_position.lerp(waitress.position, alpha) if simulation.clock.running else waitress.position)
-		var rect := Rect2(center - Vector2(6, 6), Vector2(12, 12))
-		draw_rect(rect, Color(0.12, 0.2, 0.24))
-		draw_rect(rect, WAITRESS_COLOR, false, 2.0)
-		draw_string(font, center + Vector2(-14, -10), "W%d" % waitress.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, WAITRESS_COLOR)
+		var icon_size := 22.0
+		var icon_rect := Rect2(center - Vector2(icon_size, icon_size) * 0.5, Vector2(icon_size, icon_size))
+		draw_circle(center, icon_size * 0.55, Color(0.08, 0.14, 0.18, 0.9))
+		if _waitress_icon != null:
+			draw_texture_rect(_waitress_icon, icon_rect, false)
+		else:
+			draw_rect(icon_rect, Color(0.12, 0.2, 0.24))
+		draw_arc(center, icon_size * 0.56, 0.0, TAU, 24, WAITRESS_COLOR, 1.8, true)
+		draw_string(font, center + Vector2(-14, -icon_size * 0.5 - 4.0), "W%d" % waitress.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, WAITRESS_COLOR)
 		if not waitress.carrying.is_empty():
-			draw_string(font, center + Vector2(8, 4), "x%d" % waitress.carrying.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.4, 1.0, 0.8))
+			draw_string(font, center + Vector2(icon_size * 0.35, icon_size * 0.35), "x%d" % waitress.carrying.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.4, 1.0, 0.8))
 		if selected_type == "waitress" and selected_id == waitress.id:
-			draw_rect(rect.grow(5.0), Color(1, 1, 1, 0.9), false, 2.0)
+			draw_arc(center, icon_size * 0.72, 0.0, TAU, 24, Color(1, 1, 1, 0.9), 2.0, true)
 
 
 func _draw_markers() -> void:
