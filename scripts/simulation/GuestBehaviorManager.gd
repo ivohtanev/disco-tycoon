@@ -171,7 +171,7 @@ func _start_leaving(group: GuestGroup, happy: bool) -> void:
 	_plan_member_exits(group)
 	if not _route_to_entrance(group):
 		logger.log("pathfinding", "group", group.id, "No exit path; removing guest", {
-			"cell": Vector2i(floori(group.position.x), floori(group.position.y)),
+			"cell": Vector2i(group.position.floor()),
 		})
 		state.add_counter(Metrics.BLOCKED_PATHS)
 		_finalize_departure(group)
@@ -181,7 +181,7 @@ func _tick_leaving(group: GuestGroup, delta: float) -> void:
 	if group.path.is_empty() or group.path_index >= group.path.size():
 		if not _route_to_entrance(group):
 			logger.log("pathfinding", "group", group.id, "No exit path while leaving; removing guest", {
-				"cell": Vector2i(floori(group.position.x), floori(group.position.y)),
+				"cell": Vector2i(group.position.floor()),
 			})
 			state.add_counter(Metrics.BLOCKED_PATHS)
 			_finalize_departure(group)
@@ -214,13 +214,11 @@ func _finalize_departure(group: GuestGroup) -> void:
 
 
 func _route_to_entrance(group: GuestGroup) -> bool:
-	var origin := Vector2i(floori(group.position.x), floori(group.position.y))
+	var origin := Vector2i(group.position.floor())
 	var path := layout.pathfinding.find_path(origin, layout.entrance)
 	if path.is_empty():
 		return false
-	group.path.clear()
-	for cell in path:
-		group.path.append(cell)
+	group.path.assign(path)
 	group.path_index = 1 if group.path.size() > 1 else 0
 	return true
 
@@ -237,8 +235,7 @@ func _move_group(group: GuestGroup, delta: float) -> bool:
 			remaining -= distance
 			group.path_index += 1
 		else:
-			var direction := (target - group.position).normalized()
-			group.position += direction * remaining
+			group.position = group.position.move_toward(target, remaining)
 			remaining = 0.0
 	return group.path_index >= group.path.size()
 
@@ -285,7 +282,7 @@ func _move_member(group: GuestGroup, member: GuestMember, delta: float) -> bool:
 				continue
 			break
 		var step := minf(remaining, distance)
-		var candidate := member.position + (target - member.position) / distance * step
+		var candidate := member.position.move_toward(target, step)
 		if not _member_space_free(group, member, candidate):
 			member.stuck_time += delta
 			if member.stuck_time < MEMBER_STUCK_LIMIT:
@@ -347,14 +344,12 @@ func _plan_member_exits(group: GuestGroup) -> void:
 		member.travel_time = 0.0
 		member.start_delay = float(rank) * 0.1
 		member.target_position = targets[rank % targets.size()]
-		var start_cell := layout.venue_grid.nearest_walkable(
-			Vector2i(floori(member.position.x), floori(member.position.y)))
+		var start_cell := layout.venue_grid.nearest_walkable(Vector2i(member.position.floor()))
 		var target_cell := layout.venue_grid.nearest_walkable(
-			Vector2i(floori(member.target_position.x), floori(member.target_position.y)))
+			Vector2i(member.target_position.floor()))
 		member.path.clear()
 		if start_cell != Vector2i(-1, -1) and target_cell != Vector2i(-1, -1):
-			for cell in layout.pathfinding.find_path(start_cell, target_cell):
-				member.path.append(cell)
+			member.path.assign(layout.pathfinding.find_path(start_cell, target_cell))
 		member.path_index = 1 if member.path.size() > 1 else 0
 
 

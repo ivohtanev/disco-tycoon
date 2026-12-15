@@ -82,3 +82,8 @@ func progress_alpha() -> float:
 	if tick_seconds <= 0.0:
 		return 0.0
 	return clampf(accumulator / tick_seconds, 0.0, 1.0)
+
+
+static func format_clock(seconds: float) -> String:
+	var total := int(maxf(0.0, seconds))
+	return "%02d:%02d" % [total / 60, total % 60]

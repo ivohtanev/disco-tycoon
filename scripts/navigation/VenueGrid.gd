@@ -38,7 +38,7 @@ func set_blocked_cell(cell: Vector2i, solid: bool = true) -> void:
 
 
 func is_inside(cell: Vector2i) -> bool:
-	return cell.x >= 0 and cell.y >= 0 and cell.x < width and cell.y < height
+	return Rect2i(0, 0, width, height).has_point(cell)
 
 
 func is_walkable(cell: Vector2i) -> bool:
@@ -60,7 +60,7 @@ func nearest_walkable(cell: Vector2i, max_radius: int = 6) -> Vector2i:
 
 
 func pixel_to_cell(pixel: Vector2) -> Vector2i:
-	return Vector2i(floori(pixel.x / cell_size_px), floori(pixel.y / cell_size_px))
+	return Vector2i((pixel / float(cell_size_px)).floor())
 
 
 func cell_to_pixel(cell: Vector2i) -> Vector2:

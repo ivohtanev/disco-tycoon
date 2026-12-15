@@ -14,7 +14,7 @@ var popularity_last_reason: String = ""
 var groups: Dictionary = {}
 var orders: Dictionary = {}
 var waitresses: Dictionary = {}
-var counters: Dictionary = {}
+var counters: Dictionary[String, float] = {}
 var markers: Array[Dictionary] = []
 var revenue_events: Array[Dictionary] = []
 var stats_snapshot: Dictionary = {}
@@ -116,13 +116,10 @@ func add_revenue_marker(group_id: int, position: Vector2, amount: float, duratio
 
 
 func tick_markers(delta: float) -> void:
-	var remaining: Array[Dictionary] = []
-	for marker in markers:
-		var ttl: float = float(marker["ttl"]) - delta
-		if ttl > 0.0:
-			marker["ttl"] = ttl
-			remaining.append(marker)
-	markers = remaining
+	markers.assign(markers.filter(func(marker: Dictionary) -> bool:
+		marker["ttl"] = float(marker["ttl"]) - delta
+		return float(marker["ttl"]) > 0.0
+	))
 
 
 func record_revenue(amount: float, reason: String) -> void:

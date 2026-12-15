@@ -78,16 +78,11 @@ func refresh() -> void:
 	cash_label.text = "$%.2f" % simulation.state.money
 	popularity_label.text = "POP %.1f" % simulation.state.popularity
 	guests_label.text = "%d guests" % simulation.state.active_persons()
-	clock_label.text = _format_clock(simulation.state.sim_time)
+	clock_label.text = SimulationClock.format_clock(simulation.state.sim_time)
 	var running := simulation.is_running()
 	pause_button.text = "Pause" if running else "Resume"
 	pause_button.disabled = not controller.can_start_simulation()
 	speed_button.text = "%dx" % int(SPEEDS[speed_index])
-
-
-func _format_clock(seconds: float) -> String:
-	var total := int(seconds)
-	return "%02d:%02d" % [int(total / 60), total % 60]
 
 
 func _on_pause_pressed() -> void:

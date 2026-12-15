@@ -4,6 +4,7 @@ extends RefCounted
 ## Bounded decision/event log with optional per-category filtering.
 
 signal entry_added(entry: Dictionary)
+signal log_reset()
 
 const MAX_FORMAT_DEPTH := 2
 
@@ -25,6 +26,7 @@ func reset() -> void:
 	entries.clear()
 	current_time = 0.0
 	sequence = 0
+	log_reset.emit()
 
 
 func log(category: String, entity_type: String, entity_id: int, message: String, data: Dictionary = {}) -> void:
@@ -44,8 +46,8 @@ func log(category: String, entity_type: String, entity_id: int, message: String,
 	var max_entries := 500
 	if config != null:
 		max_entries = config.get_int("log_max_entries")
-	while entries.size() > max_entries:
-		entries.pop_front()
+	if entries.size() > max_entries:
+		entries.assign(entries.slice(entries.size() - max_entries))
 	entry_added.emit(entry)
 
 
@@ -89,9 +91,7 @@ func format_entry(entry: Dictionary) -> String:
 
 
 func format_time(seconds: float) -> String:
-	var total := int(seconds)
-	var minutes := int(total / 60)
-	return "%02d:%02d" % [minutes, total % 60]
+	return SimulationClock.format_clock(seconds)
 
 
 func _compact(data: Dictionary) -> Dictionary:

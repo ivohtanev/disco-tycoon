@@ -81,7 +81,7 @@ func assign_seat(group: GuestGroup) -> Dictionary:
 
 func _build_options(group: GuestGroup) -> Array[Dictionary]:
 	var options: Array[Dictionary] = []
-	var origin := Vector2i(roundi(group.position.x), roundi(group.position.y))
+	var origin := Vector2i(group.position.round())
 
 	var bar := layout.get_bar()
 	if bar != null and bar.free_capacity() >= group.size:
@@ -361,9 +361,7 @@ func _apply_assignment(group: GuestGroup, option: Dictionary) -> void:
 			state.add_counter(Metrics.VIP_ASSIGNMENTS)
 
 	var path: Array[Vector2i] = option["path"]
-	group.path.clear()
-	for cell in path:
-		group.path.append(cell)
+	group.path.assign(path)
 	group.path_index = 1 if group.path.size() > 1 else 0
 	group.state = GuestGroup.State.WALKING_TO_SEAT
 	group.seat_target_position = Vector2(group.path[group.path.size() - 1]) + Vector2(0.5, 0.5)
@@ -398,17 +396,16 @@ func _plan_member_routes(group: GuestGroup, venue_object: VenueObject) -> void:
 		member.speed_factor = 0.9 + 0.2 * GuestMember.hash01(group.id, i)
 		member.arrived = false
 		member.travel_time = 0.0
-		var raw_cell := Vector2i(floori(member.position.x), floori(member.position.y))
+		var raw_cell := Vector2i(member.position.floor())
 		var start_cell := layout.venue_grid.nearest_walkable(raw_cell)
 		var target_cell := layout.venue_grid.nearest_walkable(
-			Vector2i(floori(member.target_position.x), floori(member.target_position.y)))
+			Vector2i(member.target_position.floor()))
 		if start_cell != Vector2i(-1, -1) and start_cell != raw_cell:
 			member.position = Vector2(start_cell) + Vector2(0.5, 0.5)
 		member.prev_position = member.position
 		member.path.clear()
 		if start_cell != Vector2i(-1, -1) and target_cell != Vector2i(-1, -1):
-			for cell in layout.pathfinding.find_path(start_cell, target_cell):
-				member.path.append(cell)
+			member.path.assign(layout.pathfinding.find_path(start_cell, target_cell))
 		member.path_index = 1 if member.path.size() > 1 else 0
 		max_path = maxi(max_path, member.path.size())
 	for member in group.members:

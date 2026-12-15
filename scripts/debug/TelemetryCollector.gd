@@ -10,7 +10,7 @@ var state: SimulationState
 var layout: LayoutManager
 var dj: DJManager
 
-var segment_history: Dictionary = {}
+var segment_history: Dictionary[String, Dictionary] = {}
 var _cached_revenue_per_min: float = 0.0
 var _revenue_cache_at: float = -1.0
 
@@ -44,16 +44,14 @@ func reset() -> void:
 
 func record_departure(group: GuestGroup) -> void:
 	var segment_id := group.segment_id
-	if not segment_history.has(segment_id):
-		segment_history[segment_id] = {
-			"budgets": [],
-			"stays": [],
-			"waits": [],
-			"happy": 0,
-			"unhappy": 0,
-			"departures": 0,
-		}
-	var history: Dictionary = segment_history[segment_id]
+	var history: Dictionary = segment_history.get_or_add(segment_id, {
+		"budgets": [],
+		"stays": [],
+		"waits": [],
+		"happy": 0,
+		"unhappy": 0,
+		"departures": 0,
+	})
 	(history["budgets"] as Array).append(group.budget_per_person)
 	var actual_stay := maxf(0.0, group.stay_total - group.stay_remaining) if group.seated_at >= 0.0 else 0.0
 	(history["stays"] as Array).append(actual_stay)
@@ -265,10 +263,8 @@ func bar_manager_queue() -> int:
 func _average(values: Array) -> float:
 	if values.is_empty():
 		return 0.0
-	var total := 0.0
-	for value in values:
-		total += float(value)
-	return total / values.size()
+	return float(values.reduce(func(total: float, value: Variant) -> float:
+		return total + float(value), 0.0)) / float(values.size())
 
 
 func _median(values: Array) -> float:

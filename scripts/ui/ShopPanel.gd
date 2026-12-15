@@ -10,10 +10,10 @@ var cash_label: Label
 var hint_label: Label
 var rows_box: VBoxContainer
 var category_row: HFlowContainer
-var rows: Dictionary = {}
-var category_buttons: Dictionary = {}
+var rows: Dictionary[String, Dictionary] = {}
+var category_buttons: Dictionary[String, Button] = {}
 var current_category: String = "bar"
-var refresh_timer: float = 0.0
+var refresh_timer: Timer
 
 const REFRESH_INTERVAL := 0.25
 
@@ -60,6 +60,12 @@ func _ready() -> void:
 	hint_label.add_theme_color_override("font_color", NeonTheme.MUTED)
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(hint_label)
+
+	refresh_timer = Timer.new()
+	refresh_timer.wait_time = REFRESH_INTERVAL
+	refresh_timer.timeout.connect(refresh)
+	add_child(refresh_timer)
+	refresh_timer.start()
 
 
 func setup(game_controller: Node) -> void:
@@ -155,14 +161,6 @@ func _rebuild_rows() -> void:
 			"button": buy_button,
 		}
 	_refresh_rows()
-
-
-func _process(delta: float) -> void:
-	refresh_timer += delta
-	if refresh_timer < REFRESH_INTERVAL:
-		return
-	refresh_timer = 0.0
-	refresh()
 
 
 func refresh() -> void:

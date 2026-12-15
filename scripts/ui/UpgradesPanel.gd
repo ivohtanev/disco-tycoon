@@ -9,8 +9,8 @@ var controller: Node
 var cash_label: Label
 var hint_label: Label
 var rows_box: VBoxContainer
-var rows: Dictionary = {}
-var refresh_timer: float = 0.0
+var rows: Dictionary[String, Dictionary] = {}
+var refresh_timer: Timer
 const REFRESH_INTERVAL := 0.25
 
 
@@ -51,6 +51,12 @@ func _ready() -> void:
 	rows_box.add_theme_constant_override("separation", 3)
 	rows_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(rows_box)
+
+	refresh_timer = Timer.new()
+	refresh_timer.wait_time = REFRESH_INTERVAL
+	refresh_timer.timeout.connect(refresh)
+	add_child(refresh_timer)
+	refresh_timer.start()
 
 
 func setup(developer_controller: Node) -> void:
@@ -99,14 +105,6 @@ func _build_rows() -> void:
 			"description": description_label,
 			"button": buy_button,
 		}
-
-
-func _process(delta: float) -> void:
-	refresh_timer += delta
-	if refresh_timer < REFRESH_INTERVAL:
-		return
-	refresh_timer = 0.0
-	refresh()
 
 
 func refresh() -> void:

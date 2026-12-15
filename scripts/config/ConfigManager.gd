@@ -38,11 +38,14 @@ func load_defaults() -> void:
 	if text.is_empty():
 		last_error = "Default config file is missing: %s" % DEFAULT_CONFIG_PATH
 		return
-	var parsed: Variant = JSON.parse_string(text)
-	if not parsed is Dictionary:
-		last_error = "Default config is not valid JSON."
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		last_error = "Default config JSON error at line %d: %s" % [json.get_error_line(), json.get_error_message()]
 		return
-	var data: Dictionary = parsed
+	if not json.data is Dictionary:
+		last_error = "Default config is not a JSON object."
+		return
+	var data: Dictionary = json.data
 	var warnings: Array[String] = []
 	_apply_data(data, true, warnings)
 	default_values = values.duplicate(true)
@@ -284,7 +287,7 @@ func _validate_segment(raw: Dictionary) -> Dictionary:
 	var id := str(raw.get("id", "")).strip_edges()
 	if id.is_empty():
 		return {"ok": false, "error": "id is empty"}
-	if not id.is_valid_identifier() and not _is_safe_id(id):
+	if not id.is_valid_ascii_identifier() and not _is_safe_id(id):
 		return {"ok": false, "error": "id '%s' contains unsupported characters" % id}
 	segment["id"] = id
 	segment["name"] = str(raw.get("name", id))
@@ -332,7 +335,7 @@ func _validate_segment(raw: Dictionary) -> Dictionary:
 
 
 func _normalize_color(value: String) -> String:
-	if value.is_valid_html_color():
+	if Color.html_is_valid(value):
 		return value
 	return "#94a3b8"
 
@@ -376,25 +379,21 @@ func get_layout_snapshot() -> Dictionary:
 
 
 func sanitize_profile_name(profile_name: String) -> String:
-	var clean := profile_name.strip_edges()
-	clean = clean.replace("/", "_").replace("\\", "_").replace(":", "_")
+	var clean := profile_name.strip_edges().validate_filename()
 	if clean.is_empty():
 		clean = "profile"
 	return clean
 
 
 func ensure_profile_dir() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PROFILE_DIR))
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(EXPORT_DIR))
+	DirAccess.make_dir_recursive_absolute(PROFILE_DIR)
+	DirAccess.make_dir_recursive_absolute(EXPORT_DIR)
 
 
 func list_profiles() -> Array[String]:
 	ensure_profile_dir()
 	var result: Array[String] = []
-	var dir := DirAccess.open(PROFILE_DIR)
-	if dir == null:
-		return result
-	for file_name in dir.get_files():
+	for file_name in DirAccess.get_files_at(PROFILE_DIR):
 		if file_name.ends_with(".json"):
 			result.append(file_name.get_basename())
 	result.sort()
@@ -414,7 +413,7 @@ func build_profile_payload() -> Dictionary:
 func save_profile(profile_name: String) -> Dictionary:
 	var clean := sanitize_profile_name(profile_name)
 	ensure_profile_dir()
-	var path := "%s/%s.json" % [PROFILE_DIR, clean]
+	var path := PROFILE_DIR.path_join(clean + ".json")
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return {"ok": false, "error": "Could not write profile: %s" % path}
@@ -425,7 +424,7 @@ func save_profile(profile_name: String) -> Dictionary:
 
 func load_profile(profile_name: String) -> Dictionary:
 	var clean := sanitize_profile_name(profile_name)
-	var path := "%s/%s.json" % [PROFILE_DIR, clean]
+	var path := PROFILE_DIR.path_join(clean + ".json")
 	var warnings: Array[String] = []
 	var result := _load_from_path(path, warnings)
 	if result["ok"]:
@@ -459,10 +458,13 @@ func _load_from_path(path: String, warnings: Array[String]) -> Dictionary:
 	if path.is_empty() or not FileAccess.file_exists(path):
 		return {"ok": false, "error": "Profile file not found: %s" % path}
 	var text := FileAccess.get_file_as_string(path)
-	var parsed: Variant = JSON.parse_string(text)
-	if not parsed is Dictionary:
-		return {"ok": false, "error": "Profile is not valid JSON: %s" % path}
-	var data: Dictionary = parsed
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		return {"ok": false, "error": "Profile JSON error at %s line %d: %s" % [
+			path, json.get_error_line(), json.get_error_message()]}
+	if not json.data is Dictionary:
+		return {"ok": false, "error": "Profile root is not a JSON object: %s" % path}
+	var data: Dictionary = json.data
 	var previous_values := values.duplicate(true)
 	var previous_segments := _deep_copy_segments(segments)
 	var previous_layout := layout_snapshot.duplicate(true)

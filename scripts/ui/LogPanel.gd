@@ -27,8 +27,8 @@ var category_option: OptionButton
 var entity_spin: SpinBox
 var autoscroll_check: CheckBox
 var text_label: RichTextLabel
+var refresh_timer: Timer
 
-var _refresh_timer: float = 0.0
 var _known_categories: Array[String] = []
 
 
@@ -72,6 +72,10 @@ func _ready() -> void:
 	autoscroll_check.text = "Follow newest"
 	autoscroll_check.button_pressed = true
 	autoscroll_check.add_theme_font_size_override("font_size", 11)
+	autoscroll_check.toggled.connect(func(pressed: bool) -> void:
+		if text_label != null:
+			text_label.scroll_following = pressed
+	)
 	filter_row.add_child(autoscroll_check)
 
 	var count_label := Label.new()
@@ -90,16 +94,30 @@ func _ready() -> void:
 	text_label.add_theme_font_size_override("normal_font_size", 11)
 	vbox.add_child(text_label)
 
+	refresh_timer = Timer.new()
+	refresh_timer.wait_time = REFRESH_INTERVAL
+	refresh_timer.one_shot = true
+	refresh_timer.timeout.connect(_refresh_log)
+	add_child(refresh_timer)
+
 
 func setup(developer_controller: Node) -> void:
 	controller = developer_controller
+	var simulation: SimulationController = controller.get_simulation() if controller != null else null
+	if simulation != null and simulation.logger != null:
+		if not simulation.logger.entry_added.is_connected(_on_log_entry):
+			simulation.logger.entry_added.connect(_on_log_entry)
+		if not simulation.logger.log_reset.is_connected(_on_log_reset):
+			simulation.logger.log_reset.connect(_on_log_reset)
+	_refresh_log()
 
 
-func _process(delta: float) -> void:
-	_refresh_timer += delta
-	if _refresh_timer < REFRESH_INTERVAL:
-		return
-	_refresh_timer = 0.0
+func _on_log_entry(_entry: Dictionary) -> void:
+	if refresh_timer.is_stopped():
+		refresh_timer.start()
+
+
+func _on_log_reset() -> void:
 	_refresh_log()
 
 

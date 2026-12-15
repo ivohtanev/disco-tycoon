@@ -173,16 +173,11 @@ func _refresh_toolbar() -> void:
 	var running := simulation.is_running()
 	run_label.text = "RUNNING" if running else "PAUSED"
 	run_label.modulate = Color(0.55, 1.0, 0.65) if running else Color(1.0, 0.8, 0.45)
-	time_label.text = _format_clock(simulation.state.sim_time)
+	time_label.text = SimulationClock.format_clock(simulation.state.sim_time)
 	money_label.text = "$%.2f" % simulation.state.money
 	popularity_label.text = "Pop %.2f" % simulation.state.popularity
 	guests_label.text = "%d grp / %d ppl" % [
 		simulation.state.active_groups().size(), simulation.state.active_persons()]
-
-
-func _format_clock(seconds: float) -> String:
-	var total := int(seconds)
-	return "%02d:%02d" % [int(total / 60), total % 60]
 
 
 func _on_start() -> void:
@@ -509,7 +504,7 @@ func _select_at(cell: Vector2i) -> void:
 	if simulation != null:
 		for raw_waitress in simulation.state.waitresses.values():
 			var waitress: Waitress = raw_waitress
-			if Vector2i(floori(waitress.position.x), floori(waitress.position.y)) == cell:
+			if Vector2i(waitress.position.floor()) == cell:
 				set_selection("waitress", waitress.id)
 				_set_status("Selected waitress #%d." % waitress.id)
 				return
@@ -517,7 +512,7 @@ func _select_at(cell: Vector2i) -> void:
 			var group: GuestGroup = raw_group
 			if not group.is_inside():
 				continue
-			if Vector2i(floori(group.position.x), floori(group.position.y)) == cell:
+			if Vector2i(group.position.floor()) == cell:
 				set_selection("group", group.id)
 				_set_status("Selected group #%d." % group.id)
 				return

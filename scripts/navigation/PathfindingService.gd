@@ -22,8 +22,7 @@ func find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 		result.append(goal)
 		return result
 	var raw: Array[Vector2i] = venue_grid.astar.get_id_path(start, goal)
-	for cell in raw:
-		result.append(cell)
+	result.assign(raw)
 	return result
 
 

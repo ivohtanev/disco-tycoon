@@ -17,7 +17,7 @@ const STREAM_NAMES: Array[String] = [
 ]
 
 var base_seed: int = 12345
-var streams: Dictionary = {}
+var streams: Dictionary[String, RandomNumberGenerator] = {}
 
 
 func _init(seed_value: int = 12345) -> void:

@@ -10,6 +10,8 @@ const TABLE_SEAT_MARGIN := 0.5
 const TABLE_MARGIN_PER_EXTRA_SEAT := 0.05
 const ELLIPSE_SAMPLES := 192
 
+static var _ellipse_cache: Dictionary[Vector2, Curve2D] = {}
+
 
 static func bar_slot_count(bar: VenueObject) -> int:
 	if bar == null:
@@ -97,11 +99,11 @@ static func table_slot_positions(venue_object: VenueObject, total_persons: int) 
 		# Start at the bottom of the table and walk by equal arc length.
 		var arc := fposmod(perimeter * 0.25 + float(i) * perimeter / float(count), perimeter)
 		var angle := _ellipse_angle_at_arc(rx, ry, arc)
-		result.append(center + Vector2(cos(angle) * rx, sin(angle) * ry))
+		result.append(center + Vector2.from_angle(angle) * Vector2(rx, ry))
 	return result
 
 
-static func formation_offsets(count: int, spacing: float = 0.55) -> Array[Vector2]:
+static func formation_offsets(count: int, spacing: float = 0.55, row_offset: float = 0.0) -> Array[Vector2]:
 	var result: Array[Vector2] = []
 	if count <= 0:
 		return result
@@ -110,7 +112,7 @@ static func formation_offsets(count: int, spacing: float = 0.55) -> Array[Vector
 		var column := i % columns
 		var row := i / columns
 		result.append(Vector2((float(column) - float(columns - 1) * 0.5) * spacing,
-			float(row) * spacing))
+			float(row) * spacing + row_offset))
 	return result
 
 
@@ -134,31 +136,28 @@ static func _perimeter_point(distance: float, x0: float, y0: float, x1: float, y
 	return Vector2(x0, y1 - d)
 
 
-static func _ellipse_perimeter(rx: float, ry: float) -> float:
-	var total := 0.0
-	var previous := Vector2(rx, 0.0)
-	for k in range(1, ELLIPSE_SAMPLES + 1):
+static func _ellipse_curve(rx: float, ry: float) -> Curve2D:
+	var key := Vector2(rx, ry)
+	if _ellipse_cache.has(key):
+		return _ellipse_cache[key]
+	var curve := Curve2D.new()
+	curve.bake_interval = 0.05
+	for k in ELLIPSE_SAMPLES:
 		var angle := TAU * float(k) / float(ELLIPSE_SAMPLES)
-		var point := Vector2(cos(angle) * rx, sin(angle) * ry)
-		total += point.distance_to(previous)
-		previous = point
-	return total
+		curve.add_point(Vector2.from_angle(angle) * key)
+	curve.add_point(curve.get_point_position(0))
+	_ellipse_cache[key] = curve
+	return curve
+
+
+static func _ellipse_perimeter(rx: float, ry: float) -> float:
+	return _ellipse_curve(rx, ry).get_baked_length()
 
 
 static func _ellipse_angle_at_arc(rx: float, ry: float, target_arc: float) -> float:
-	var perimeter := _ellipse_perimeter(rx, ry)
+	var curve := _ellipse_curve(rx, ry)
+	var perimeter := curve.get_baked_length()
 	if perimeter <= 0.000001:
 		return 0.0
-	var target := fposmod(target_arc, perimeter)
-	var accumulated := 0.0
-	var previous := Vector2(rx, 0.0)
-	for k in range(1, ELLIPSE_SAMPLES + 1):
-		var angle := TAU * float(k) / float(ELLIPSE_SAMPLES)
-		var point := Vector2(cos(angle) * rx, sin(angle) * ry)
-		var step := point.distance_to(previous)
-		if accumulated + step >= target:
-			var local := 0.0 if step <= 0.000001 else (target - accumulated) / step
-			return TAU * (float(k - 1) + local) / float(ELLIPSE_SAMPLES)
-		accumulated += step
-		previous = point
-	return 0.0
+	var point := curve.sample_baked(fposmod(target_arc, perimeter))
+	return Vector2(point.x / maxf(rx, 0.0001), point.y / maxf(ry, 0.0001)).angle()

@@ -19,6 +19,8 @@ var config: ConfigManager
 var venue_grid: VenueGrid
 var pathfinding: PathfindingService
 var objects: Array[VenueObject] = []
+var _objects_by_id: Dictionary[int, VenueObject] = {}
+var _objects_by_cell: Dictionary[Vector2i, VenueObject] = {}
 var entrance: Vector2i = Vector2i(17, 19)
 var next_object_id: int = 1
 var width: int = 34
@@ -46,12 +48,21 @@ func apply_config_dimensions() -> void:
 
 func rebuild() -> void:
 	apply_config_dimensions()
-	for venue_object in objects:
-		if not _footprint_in_bounds(venue_object.cell, venue_object.footprint):
-			remove_object(venue_object.id, false)
+	objects.assign(objects.filter(func(venue_object: VenueObject) -> bool:
+		return _footprint_in_bounds(venue_object.cell, venue_object.footprint)))
+	_rebuild_object_index()
 	_update_capacities()
 	_rebuild_navigation()
 	layout_changed.emit()
+
+
+func _rebuild_object_index() -> void:
+	_objects_by_id.clear()
+	_objects_by_cell.clear()
+	for venue_object in objects:
+		_objects_by_id[venue_object.id] = venue_object
+		for cell in venue_object.cells():
+			_objects_by_cell[cell] = venue_object
 
 
 func _rebuild_navigation() -> void:
@@ -86,12 +97,14 @@ func _rebuild_navigation() -> void:
 
 func _ring_cells(venue_object: VenueObject, radius: int) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	for x in range(venue_object.cell.x - radius, venue_object.cell.x + venue_object.footprint.x + radius):
-		for y in range(venue_object.cell.y - radius, venue_object.cell.y + venue_object.footprint.y + radius):
+	var footprint_rect := Rect2i(venue_object.cell, venue_object.footprint)
+	var ring := footprint_rect.grow(radius)
+	for x in range(ring.position.x, ring.end.x):
+		for y in range(ring.position.y, ring.end.y):
 			var cell := Vector2i(x, y)
 			if not venue_grid.is_inside(cell):
 				continue
-			if venue_object.cells().has(cell):
+			if footprint_rect.has_point(cell):
 				continue
 			result.append(cell)
 	return result
@@ -233,31 +246,23 @@ func _validate_placement(type: int, cell: Vector2i, footprint: Vector2i, ignore_
 
 
 func _footprint_in_bounds(cell: Vector2i, footprint: Vector2i) -> bool:
-	return cell.x >= 0 and cell.y >= 0 and cell.x + footprint.x <= width and cell.y + footprint.y <= height
+	return Rect2i(Vector2i.ZERO, Vector2i(width, height)).encloses(Rect2i(cell, footprint))
 
 
 func _footprints_overlap(a_cell: Vector2i, a_size: Vector2i, b_cell: Vector2i, b_size: Vector2i) -> bool:
-	return a_cell.x < b_cell.x + b_size.x and a_cell.x + a_size.x > b_cell.x \
-		and a_cell.y < b_cell.y + b_size.y and a_cell.y + a_size.y > b_cell.y
+	return Rect2i(a_cell, a_size).intersects(Rect2i(b_cell, b_size))
 
 
 func _footprint_contains(cell: Vector2i, footprint: Vector2i, target: Vector2i) -> bool:
-	return target.x >= cell.x and target.y >= cell.y \
-		and target.x < cell.x + footprint.x and target.y < cell.y + footprint.y
+	return Rect2i(cell, footprint).has_point(target)
 
 
 func object_at(cell: Vector2i) -> VenueObject:
-	for venue_object in objects:
-		if _footprint_contains(venue_object.cell, venue_object.footprint, cell):
-			return venue_object
-	return null
+	return _objects_by_cell.get(cell)
 
 
 func find_object(object_id: int) -> VenueObject:
-	for venue_object in objects:
-		if venue_object.id == object_id:
-			return venue_object
-	return null
+	return _objects_by_id.get(object_id)
 
 
 func has_bar() -> bool:
@@ -348,6 +353,7 @@ func from_dict(data: Dictionary) -> Dictionary:
 		warnings.append("Entrance was outside the venue; moved to default position.")
 
 	if data.get("objects") is Array:
+		var used_ids: Dictionary[int, bool] = {}
 		for raw in data["objects"]:
 			if not raw is Dictionary:
 				warnings.append("Skipped invalid layout object.")
@@ -371,8 +377,9 @@ func from_dict(data: Dictionary) -> Dictionary:
 				continue
 			var venue_object := VenueObject.new()
 			venue_object.id = int(raw.get("id", next_object_id))
-			if find_object(venue_object.id) != null:
+			if used_ids.has(venue_object.id):
 				venue_object.id = next_object_id
+			used_ids[venue_object.id] = true
 			next_object_id = maxi(next_object_id, venue_object.id + 1)
 			venue_object.type = type_id
 			venue_object.cell = cell

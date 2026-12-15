@@ -7,7 +7,7 @@ extends Control
 var controller: Node
 var text_label: RichTextLabel
 var order_option: OptionButton
-var refresh_timer: float = 0.0
+var refresh_timer: Timer
 const REFRESH_INTERVAL := 0.3
 const ORDER_LIST_LIMIT := 40
 
@@ -45,17 +45,15 @@ func _ready() -> void:
 	text_label.add_theme_font_size_override("normal_font_size", 12)
 	vbox.add_child(text_label)
 
+	refresh_timer = Timer.new()
+	refresh_timer.wait_time = REFRESH_INTERVAL
+	refresh_timer.timeout.connect(refill)
+	add_child(refresh_timer)
+	refresh_timer.start()
+
 
 func setup(developer_controller: Node) -> void:
 	controller = developer_controller
-
-
-func _process(delta: float) -> void:
-	refresh_timer += delta
-	if refresh_timer < REFRESH_INTERVAL:
-		return
-	refresh_timer = 0.0
-	refill()
 
 
 func refill() -> void:

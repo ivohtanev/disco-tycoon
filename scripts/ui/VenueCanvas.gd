@@ -19,6 +19,7 @@ const ROUTE_WAITRESS_COLOR := Color(0.4, 1.0, 0.85, 0.5)
 const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
 const STAFF_ICON_DIR := "res://assets/icons/people/staff/"
 const EMOTION_ICON_DIR := "res://assets/icons/people/emotions/"
+const VIGNETTE_SHADER: Shader = preload("res://assets/shaders/neon_vignette.gdshader")
 const GUEST_ICON_FILES := {
 	"poor": "guest_poor.svg",
 	"low": "guest_low.svg",
@@ -48,14 +49,18 @@ var hover_cell: Vector2i = Vector2i(-1, -1)
 var minimal_labels: bool = false
 var placement_center: bool = false
 
-var _segment_colors: Dictionary = {}
-var _guest_icons: Dictionary = {}
-var _emotion_icons: Dictionary = {}
+var _segment_colors: Dictionary[String, Color] = {}
+var _guest_icons: Dictionary[String, Texture2D] = {}
+var _emotion_icons: Dictionary[String, Texture2D] = {}
 var _waitress_icon: Texture2D = null
 var _emotion_engine: EmotionEngine = EmotionEngine.new()
+var _revenue_popups: Dictionary[int, RevenuePopup] = {}
+var _revenue_popup_ttl: Dictionary[int, float] = {}
 var _anim_time: float = 0.0
 var _render_offset: Vector2 = Vector2.ZERO
 var _render_scale: float = 1.0
+var _vignette: ShaderMaterial
+var _vignette_rect := Rect2()
 
 
 func _ready() -> void:
@@ -63,6 +68,9 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(480, 320)
 	focus_mode = Control.FOCUS_NONE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_vignette = ShaderMaterial.new()
+	_vignette.shader = VIGNETTE_SHADER
+	material = _vignette
 	_load_people_icons()
 
 
@@ -111,6 +119,8 @@ func setup(config_manager: ConfigManager, layout_manager: LayoutManager, control
 	config.config_reloaded.connect(_refresh_colors)
 	if controller != null and not controller.reset_completed.is_connected(_on_simulation_reset):
 		controller.reset_completed.connect(_on_simulation_reset)
+	if controller != null and not controller.tick_processed.is_connected(_on_simulation_tick):
+		controller.tick_processed.connect(_on_simulation_tick)
 	_refresh_colors()
 	queue_redraw()
 
@@ -118,6 +128,44 @@ func setup(config_manager: ConfigManager, layout_manager: LayoutManager, control
 func _on_simulation_reset() -> void:
 	_anim_time = 0.0
 	_emotion_engine.reset()
+	_clear_revenue_popups()
+	queue_redraw()
+
+
+func _on_simulation_tick(_sim_time: float) -> void:
+	queue_redraw()
+
+
+func _step_revenue_popups(delta: float) -> void:
+	if simulation == null:
+		return
+	var active: Dictionary[int, bool] = {}
+	for marker in simulation.state.markers:
+		if str(marker.get("style", "")) != "revenue":
+			continue
+		var group_id := int(marker.get("group_id", -1))
+		active[group_id] = true
+		var ttl := float(marker.get("ttl", 0.0))
+		if not _revenue_popups.has(group_id):
+			_revenue_popups[group_id] = RevenuePopup.new(create_tween())
+			_revenue_popup_ttl[group_id] = ttl
+		elif ttl > float(_revenue_popup_ttl[group_id]):
+			(_revenue_popups[group_id] as RevenuePopup).restart()
+			_revenue_popup_ttl[group_id] = ttl
+		(_revenue_popups[group_id] as RevenuePopup).step(delta)
+	for group_id in _revenue_popups.keys():
+		if active.has(group_id):
+			continue
+		(_revenue_popups[group_id] as RevenuePopup).kill()
+		_revenue_popups.erase(group_id)
+		_revenue_popup_ttl.erase(group_id)
+
+
+func _clear_revenue_popups() -> void:
+	for popup in _revenue_popups.values():
+		(popup as RevenuePopup).kill()
+	_revenue_popups.clear()
+	_revenue_popup_ttl.clear()
 
 
 func _refresh_colors() -> void:
@@ -125,7 +173,7 @@ func _refresh_colors() -> void:
 	if config == null:
 		return
 	for raw_segment in config.get_segments():
-		_segment_colors[str(raw_segment.get("id", ""))] = Color(str(raw_segment.get("color", "#94a3b8")))
+		_segment_colors[str(raw_segment.get("id", ""))] = Color.from_string(str(raw_segment.get("color", "#94a3b8")), Color("#94a3b8"))
 	queue_redraw()
 
 
@@ -143,10 +191,12 @@ func set_selection(entity_type: String, entity_id: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if simulation != null and simulation.clock != null and simulation.clock.running:
-		var anim_delta := delta * clampf(simulation.clock.speed, 0.25, 4.0)
-		_anim_time += anim_delta
-		_emotion_engine.update(simulation.state, anim_delta)
+	if simulation == null or simulation.clock == null or not simulation.clock.running:
+		return
+	var anim_delta := delta * clampf(simulation.clock.speed, 0.25, 4.0)
+	_anim_time += anim_delta
+	_emotion_engine.update(simulation.state, anim_delta)
+	_step_revenue_popups(anim_delta)
 	queue_redraw()
 
 
@@ -163,6 +213,7 @@ func _view() -> Dictionary:
 
 
 func _draw() -> void:
+	_update_vignette()
 	draw_rect(Rect2(Vector2.ZERO, size), BG_COLOR)
 	if layout == null or layout.venue_grid == null:
 		return
@@ -186,6 +237,23 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func _update_vignette() -> void:
+	if _vignette == null:
+		return
+	var viewport_size := get_viewport_rect().size
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return
+	var rect := get_global_rect()
+	if rect == _vignette_rect:
+		return
+	_vignette_rect = rect
+	_vignette.set_shader_parameter("canvas_rect", Vector4(
+		rect.position.x / viewport_size.x,
+		rect.position.y / viewport_size.y,
+		rect.size.x / viewport_size.x,
+		rect.size.y / viewport_size.y))
+
+
 func _cell_rect(cell: Vector2i, footprint: Vector2i = Vector2i.ONE) -> Rect2:
 	var cell_size := float(layout.venue_grid.cell_size_px)
 	return Rect2(Vector2(cell) * cell_size, Vector2(footprint) * cell_size)
@@ -204,10 +272,14 @@ func _draw_grid() -> void:
 			draw_rect(_cell_rect(cell), BLOCKED_COLOR)
 	if not show_grid:
 		return
+	var lines := PackedVector2Array()
 	for x in layout.venue_grid.width + 1:
-		draw_line(Vector2(x * cell_size, 0), Vector2(x * cell_size, layout.venue_grid.height * cell_size), GRID_COLOR, 1.0)
+		lines.append(Vector2(x * cell_size, 0))
+		lines.append(Vector2(x * cell_size, layout.venue_grid.height * cell_size))
 	for y in layout.venue_grid.height + 1:
-		draw_line(Vector2(0, y * cell_size), Vector2(layout.venue_grid.width * cell_size, y * cell_size), GRID_COLOR, 1.0)
+		lines.append(Vector2(0, y * cell_size))
+		lines.append(Vector2(layout.venue_grid.width * cell_size, y * cell_size))
+	draw_multiline(lines, GRID_COLOR, 1.0)
 
 
 func _object_color(type: int) -> Color:
@@ -383,7 +455,7 @@ func _fallback_member_draw_data(group: GuestGroup, venue_object: VenueObject, ce
 			points.append(_cell_center_px(cell_position))
 	else:
 		var center_px := _cell_center_px(center)
-		for offset in _formation_offsets(group.size):
+		for offset in SeatingGeometry.formation_offsets(group.size, 19.0, -6.0):
 			points.append(center_px + offset)
 	var result: Array[Dictionary] = []
 	for i in points.size():
@@ -412,15 +484,6 @@ func _bar_member_cells(group: GuestGroup, bar: VenueObject) -> Array[Vector2]:
 	return result
 
 
-func _formation_offsets(count: int) -> Array[Vector2]:
-	var offsets: Array[Vector2] = []
-	for i in count:
-		var column := i % 3
-		var row := i / 3
-		offsets.append(Vector2((column - 1) * 19.0, row * 19.0 - 6.0))
-	return offsets
-
-
 func _build_table_seat_positions() -> Dictionary:
 	var result: Dictionary = {}
 	if simulation == null:
@@ -433,9 +496,7 @@ func _build_table_seat_positions() -> Dictionary:
 		var venue_object := layout.find_object(group.seat_object_id)
 		if venue_object == null or not venue_object.is_table():
 			continue
-		if not table_groups.has(venue_object.id):
-			table_groups[venue_object.id] = []
-		(table_groups[venue_object.id] as Array).append(group)
+		(table_groups.get_or_add(venue_object.id, []) as Array).append(group)
 	for object_id in table_groups:
 		var venue_object := layout.find_object(int(object_id))
 		var groups: Array = table_groups[object_id]
@@ -502,13 +563,11 @@ func _draw_person_icon(texture: Texture2D, point: Vector2, base_size: float, pos
 	draw_set_transform(screen_center, rotation,
 		Vector2(_render_scale * scale_vec.x, _render_scale * scale_vec.y))
 	if texture != null:
-		draw_circle(Vector2.ZERO, base_size * backdrop_scale,
-			Color(backdrop_color.r, backdrop_color.g, backdrop_color.b, backdrop_color.a * alpha))
+		draw_circle(Vector2.ZERO, base_size * backdrop_scale, Color(backdrop_color, backdrop_color.a * alpha))
 		draw_texture_rect(texture, Rect2(-Vector2(base_size, base_size) * 0.5, Vector2(base_size, base_size)),
-			false, Color(modulate.r, modulate.g, modulate.b, alpha))
+			false, Color(modulate, alpha))
 	else:
-		draw_circle(Vector2.ZERO, fallback_radius,
-			Color(fallback_color.r, fallback_color.g, fallback_color.b, fallback_color.a * alpha))
+		draw_circle(Vector2.ZERO, fallback_radius, Color(fallback_color, fallback_color.a * alpha))
 		draw_arc(Vector2.ZERO, fallback_radius, 0.0, TAU, 14,
 			Color(0.02, 0.02, 0.02, 0.85 * alpha), 1.0, true)
 	draw_set_transform(_render_offset, 0.0, Vector2(_render_scale, _render_scale))
@@ -520,7 +579,7 @@ func _draw_group_badge(anchor: Vector2, size: int, font: Font) -> void:
 	var font_size := 10
 	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var position := anchor + Vector2(-width * 0.5, 0.0)
-	draw_string(font, position + Vector2(1.0, 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
+	draw_string_outline(font, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2,
 		Color(0.0, 0.0, 0.0, 0.8))
 	draw_string(font, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
 		Color(1.0, 1.0, 1.0, 0.9))
@@ -549,8 +608,6 @@ func _draw_markers() -> void:
 	if simulation == null:
 		return
 	var font := NeonTheme.font()
-	var progress_alpha := _alpha()
-	var tick_seconds := simulation.clock.tick_seconds if simulation.clock != null else 0.0
 	for marker in simulation.state.markers:
 		var base := _cell_center_px(Vector2(marker["position"]))
 		var text := str(marker["text"])
@@ -558,10 +615,11 @@ func _draw_markers() -> void:
 		var ttl := clampf(float(marker["ttl"]), 0.0, max_ttl)
 		if str(marker.get("style", "feedback")) == "revenue":
 			# Cash popup that zooms in over the guest's head, holds, then zooms
-			# out. Its age is interpolated between ticks so it never steps.
-			var age := RevenuePopup.age_seconds(max_ttl, ttl, progress_alpha, tick_seconds)
-			var pop_scale := RevenuePopup.scale_at(age)
-			var fade := RevenuePopup.fade_at(age)
+			# out. The Tween is stepped with simulation time, not wall time.
+			var group_id := int(marker.get("group_id", -1))
+			var popup: RevenuePopup = _revenue_popups.get(group_id)
+			var pop_scale := popup.scale if popup != null else 1.0
+			var fade := popup.fade if popup != null else 1.0
 			var font_size := 16
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 			var pop_center := base + Vector2(0.0, -20.0)

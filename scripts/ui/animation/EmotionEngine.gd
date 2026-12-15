@@ -31,7 +31,7 @@ const AMBIENT_EASINGS := {
 }
 
 var rng := RandomNumberGenerator.new()
-var _states: Dictionary = {}
+var _states: Dictionary[int, Dictionary] = {}
 
 
 func _init() -> void:
@@ -133,7 +133,7 @@ func _advance_state(group_state: Dictionary, group: GuestGroup, delta: float) ->
 			group_state["emotion_id"] = str(emotion.get("id", ""))
 			var icons: Array = emotion.get("icons", [])
 			if not icons.is_empty():
-				group_state["emotion_icon"] = str(icons[rng.randi() % icons.size()])
+				group_state["emotion_icon"] = str(icons[rng.randi_range(0, icons.size() - 1)])
 			else:
 				group_state["emotion_icon"] = ""
 			group_state["ambient_clip"] = ""
@@ -154,28 +154,24 @@ func _advance_state(group_state: Dictionary, group: GuestGroup, delta: float) ->
 
 	group_state["ambient_delay"] = float(group_state["ambient_delay"]) - delta
 	if float(group_state["ambient_delay"]) <= 0.0:
-		var clip_id: String = AMBIENT_CLIPS[rng.randi() % AMBIENT_CLIPS.size()]
+		var clip_id: String = AMBIENT_CLIPS[rng.randi_range(0, AMBIENT_CLIPS.size() - 1)]
 		var clip := MotionLibrary.get_clip(clip_id)
 		var easings: Array = AMBIENT_EASINGS.get(clip_id, ["ease_in_out_sine"])
 		group_state["ambient_clip"] = clip_id
-		group_state["ambient_easing"] = str(easings[rng.randi() % easings.size()])
+		group_state["ambient_easing"] = str(easings[rng.randi_range(0, easings.size() - 1)])
 		group_state["ambient_elapsed"] = 0.0
 		group_state["ambient_duration"] = clip.duration
 
 
 func _pick_emotion(group: GuestGroup) -> Dictionary:
 	var pool := EmotionCatalog.eligible(group.wealth_norm)
-	var total_weight := 0.0
+	var weights: Array[float] = []
 	for emotion in pool:
-		total_weight += maxf(0.0, float(emotion.get("weight", 1.0)))
-	if total_weight <= 0.0:
+		weights.append(maxf(0.0, float(emotion.get("weight", 1.0))))
+	var index := SimulationRng.pick_weighted_index(weights, rng)
+	if index < 0:
 		return pool[0]
-	var roll := rng.randf() * total_weight
-	for emotion in pool:
-		roll -= maxf(0.0, float(emotion.get("weight", 1.0)))
-		if roll <= 0.0:
-			return emotion
-	return pool[pool.size() - 1]
+	return pool[index]
 
 
 func _sample_emotion_visual(progress: float) -> Dictionary:

@@ -19,7 +19,7 @@ const IDLE_RECHECK_SECONDS := 0.5
 const WAIT_POLL_SECONDS := 0.5
 const GOLDEN_ANGLE := 2.399963
 
-var _idle_cells: Dictionary = {}
+var _idle_cells: Dictionary[int, Vector2i] = {}
 
 
 func _init(config_manager: ConfigManager, rng_service: SimulationRng, simulation_state: SimulationState,
@@ -177,7 +177,7 @@ func _tick_waitress(w: Waitress, delta: float) -> void:
 				w.state = Waitress.State.IDLE
 				w.timer = IDLE_RECHECK_SECONDS
 				w.blocked_reason = ""
-	w.cell = Vector2i(floori(w.position.x), floori(w.position.y))
+	w.cell = Vector2i(w.position.floor())
 
 
 func _cleanup_orders(w: Waitress) -> void:
@@ -248,7 +248,7 @@ func _choose_task(w: Waitress, requests_only: bool) -> Dictionary:
 	var candidates: Array[Dictionary] = []
 	var now := state.sim_time
 	var max_distance := float(layout.width + layout.height)
-	var origin := Vector2i(floori(w.position.x), floori(w.position.y))
+	var origin := Vector2i(w.position.floor())
 
 	if not requests_only and config.get_int("delivery_capacity") > w.carrying.size():
 		var ready_count := _count_ready_orders(w)
@@ -451,13 +451,11 @@ func _route_to_bar(w: Waitress) -> bool:
 func _route_to_cell(w: Waitress, cell: Vector2i) -> bool:
 	if layout.venue_grid == null or cell == Vector2i(-1, -1):
 		return false
-	var origin := Vector2i(floori(w.position.x), floori(w.position.y))
+	var origin := Vector2i(w.position.floor())
 	var path := layout.pathfinding.find_path(origin, cell)
 	if path.is_empty():
 		return false
-	w.path.clear()
-	for step in path:
-		w.path.append(step)
+	w.path.assign(path)
 	w.path_index = 1 if w.path.size() > 1 else 0
 	return true
 
@@ -677,7 +675,7 @@ func _idle_cell_for(waitress_id: int) -> Vector2i:
 		_idle_cells[waitress_id] = fallback
 		return fallback
 	var angle := PI * 0.5 + float(waitress_id) * GOLDEN_ANGLE
-	var look_at := bar.center_cells() + Vector2(cos(angle), sin(angle)) * 4.0
+	var look_at := bar.center_cells() + Vector2.from_angle(angle) * 4.0
 	var sorted := candidates.duplicate()
 	sorted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return (Vector2(a) + Vector2(0.5, 0.5)).distance_squared_to(look_at) \
@@ -704,9 +702,7 @@ func _staff_cells(bar: VenueObject) -> Array[Vector2i]:
 			if bar.access_points.has(cell):
 				continue
 			var point := Vector2(cell) + Vector2(0.5, 0.5)
-			var closest := Vector2(
-				clampf(point.x, float(bar.cell.x), float(bar.cell.x + bar.footprint.x)),
-				clampf(point.y, float(bar.cell.y), float(bar.cell.y + bar.footprint.y)))
+			var closest := point.clamp(Vector2(bar.cell), Vector2(bar.cell + bar.footprint))
 			var distance := point.distance_to(closest)
 			if distance < 1.5 or distance > 3.2:
 				continue
@@ -730,9 +726,7 @@ func _cell_near_bar(cell: Vector2i) -> bool:
 		return false
 	var rect := Rect2(Vector2(bar.cell), Vector2(bar.footprint))
 	var point := Vector2(cell) + Vector2(0.5, 0.5)
-	var closest := Vector2(
-		clampf(point.x, rect.position.x, rect.end.x),
-		clampf(point.y, rect.position.y, rect.end.y))
+	var closest := point.clamp(rect.position, rect.end)
 	return point.distance_to(closest) <= 4.0
 
 
@@ -766,13 +760,11 @@ func _return_home(w: Waitress) -> void:
 func _route_to_object(w: Waitress, venue_object: VenueObject) -> bool:
 	if venue_object == null:
 		return false
-	var origin := Vector2i(floori(w.position.x), floori(w.position.y))
+	var origin := Vector2i(w.position.floor())
 	var route := layout.pathfinding.path_to_object(origin, venue_object)
 	if not route["reachable"] or route["path"].is_empty():
 		return false
-	w.path.clear()
-	for cell in route["path"]:
-		w.path.append(cell)
+	w.path.assign(route["path"])
 	w.path_index = 1 if w.path.size() > 1 else 0
 	return true
 
@@ -789,8 +781,7 @@ func _move_along_path(w: Waitress, delta: float) -> bool:
 			remaining -= distance
 			w.path_index += 1
 		else:
-			var direction := (target - w.position).normalized()
-			w.position += direction * remaining
+			w.position = w.position.move_toward(target, remaining)
 			remaining = 0.0
-	w.cell = Vector2i(floori(w.position.x), floori(w.position.y))
+	w.cell = Vector2i(w.position.floor())
 	return w.path_index >= w.path.size()

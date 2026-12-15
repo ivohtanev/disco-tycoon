@@ -1,10 +1,9 @@
 class_name RevenuePopup
 extends RefCounted
 
-## Timeline of the cash popup drawn above a paying guest. The popup zooms in
-## with easeOutCirc, holds, then zooms out with easeOutCirc. The timeline is
-## driven by the marker age, interpolated between simulation ticks so it stays
-## smooth at any frame rate.
+## Tween-driven cash popup timeline. The tween is created by the caller and
+## stepped manually with simulation time, so pausing and speed changes stay in
+## sync with the venue instead of running on the render clock.
 
 const ZOOM_IN_SEC := 1.2
 const HOLD_SEC := 0.5
@@ -12,34 +11,45 @@ const ZOOM_OUT_SEC := 0.8
 const TOTAL_SEC := ZOOM_IN_SEC + HOLD_SEC + ZOOM_OUT_SEC
 const MIN_SCALE := 0.15
 
+var scale: float = MIN_SCALE
+var fade: float = 1.0
+var finished: bool = false
 
-static func age_seconds(max_ttl: float, ttl: float, progress_alpha: float,
-		tick_seconds: float) -> float:
-	# Markers age once per simulation tick; blend the partial tick in so the
-	# popup animates on every rendered frame instead of stepping four times a
-	# second at the default 0.25 s tick.
-	var total := maxf(0.01, max_ttl)
-	var remaining := clampf(ttl, 0.0, total)
-	return (total - remaining) + clampf(progress_alpha, 0.0, 1.0) * maxf(0.0, tick_seconds)
+var _tween: Tween
 
 
-static func scale_at(age: float) -> float:
-	var t := maxf(age, 0.0)
-	if t < ZOOM_IN_SEC:
-		return MIN_SCALE + (1.0 - MIN_SCALE) * Easing.of("ease_out_circ", t / ZOOM_IN_SEC)
-	if t < ZOOM_IN_SEC + HOLD_SEC:
-		return 1.0
-	var out := clampf((t - ZOOM_IN_SEC - HOLD_SEC) / ZOOM_OUT_SEC, 0.0, 1.0)
-	return 1.0 - (1.0 - MIN_SCALE) * Easing.of("ease_out_circ", out)
+func _init(tween: Tween) -> void:
+	_tween = tween
+	_tween.pause()
+	_tween.tween_method(_set_scale, MIN_SCALE, 1.0, ZOOM_IN_SEC) \
+		.set_trans(Tween.TRANS_CIRC).set_ease(Tween.EASE_OUT)
+	_tween.tween_interval(HOLD_SEC)
+	_tween.tween_method(_set_scale, 1.0, MIN_SCALE, ZOOM_OUT_SEC) \
+		.set_trans(Tween.TRANS_CIRC).set_ease(Tween.EASE_OUT)
+	_tween.parallel().tween_method(_set_fade, 1.0, 0.0, ZOOM_OUT_SEC)
+	_tween.finished.connect(func() -> void: finished = true)
 
 
-static func fade_at(age: float) -> float:
-	var t := maxf(age, 0.0)
-	if t < ZOOM_IN_SEC + HOLD_SEC:
-		return 1.0
-	var out := clampf((t - ZOOM_IN_SEC - HOLD_SEC) / ZOOM_OUT_SEC, 0.0, 1.0)
-	return 1.0 - out
+func step(delta: float) -> void:
+	if finished or delta <= 0.0:
+		return
+	_tween.custom_step(delta)
 
 
-static func is_finished(age: float) -> bool:
-	return age >= TOTAL_SEC
+func restart() -> void:
+	_tween.stop()
+	scale = MIN_SCALE
+	fade = 1.0
+	finished = false
+
+
+func kill() -> void:
+	_tween.kill()
+
+
+func _set_scale(value: float) -> void:
+	scale = value
+
+
+func _set_fade(value: float) -> void:
+	fade = value

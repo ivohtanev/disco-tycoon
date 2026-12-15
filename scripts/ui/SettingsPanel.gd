@@ -8,7 +8,7 @@ var config: ConfigManager
 var controller: Node
 
 var tabs: TabContainer
-var controls: Dictionary = {}
+var controls: Dictionary[String, Dictionary] = {}
 var segment_container: VBoxContainer
 var profile_name_edit: LineEdit
 var profile_option: OptionButton
@@ -236,11 +236,6 @@ func _trim_number(value: float) -> String:
 	return String.num(value, 2)
 
 
-func _format_seconds(seconds: float) -> String:
-	var total := int(seconds)
-	return "%02d:%02d" % [int(total / 60), total % 60]
-
-
 func _button(text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -341,7 +336,7 @@ func _build_segment_editor(segment: Dictionary) -> Control:
 	header.add_child(name_edit)
 
 	var color_picker := ColorPickerButton.new()
-	color_picker.color = Color(str(segment.get("color", "#94a3b8")))
+	color_picker.color = Color.from_string(str(segment.get("color", "#94a3b8")), Color("#94a3b8"))
 	color_picker.custom_minimum_size = Vector2(52, 24)
 	color_picker.tooltip_text = "Segment debug color"
 	color_picker.color_changed.connect(func(color: Color) -> void:

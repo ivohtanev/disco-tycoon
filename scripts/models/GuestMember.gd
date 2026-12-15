@@ -32,6 +32,4 @@ func reset_route() -> void:
 
 static func hash01(a: int, b: int) -> float:
 	# Deterministic per-member variation without touching the simulation RNG.
-	var h := (a * 374761393 + b * 668265263) & 0x7fffffff
-	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
-	return float(h) / 2147483647.0
+	return float(hash(Vector2i(a, b)) & 0x7fffffff) / 2147483647.0

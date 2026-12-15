@@ -211,9 +211,7 @@ func _assign_entry_path(group: GuestGroup) -> void:
 	if path.is_empty():
 		return
 	var count := mini(path.size(), cells + 1)
-	group.path.clear()
-	for i in count:
-		group.path.append(path[i])
+	group.path.assign(path.slice(0, count))
 	group.path_index = 1 if group.path.size() > 1 else 0
 
 

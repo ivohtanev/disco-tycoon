@@ -81,7 +81,7 @@ func roll_group_size() -> int:
 		1:
 			return 2
 		2:
-			return 3 + rng.get_stream("guests").randi() % 2
+			return rng.get_stream("guests").randi_range(3, 4)
 		3:
 			var max_size := config.get_int("group_size_5_plus_max")
 			return rng.get_stream("guests").randi_range(5, max_size)

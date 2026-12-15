@@ -26,7 +26,7 @@ static func from_dict(data: Dictionary) -> GuestSegment:
 	var segment := GuestSegment.new()
 	segment.id = str(data.get("id", ""))
 	segment.display_name = str(data.get("name", segment.id))
-	segment.color = Color(str(data.get("color", "#94a3b8")))
+	segment.color = Color.from_string(str(data.get("color", "#94a3b8")), Color("#94a3b8"))
 	segment.budget_mean = float(data.get("budget_mean", 50.0))
 	segment.weight_low_pop = float(data.get("weight_low_pop", 10.0))
 	segment.weight_high_pop = float(data.get("weight_high_pop", 10.0))
