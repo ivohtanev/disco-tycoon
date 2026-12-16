@@ -27,7 +27,28 @@ var guests_layer: Node2D
 var lighting_layer: Node2D
 var particles_layer: Node2D
 
+const GUEST_ICON_DIR := "res://assets/icons/people/guests/"
+const EMOTION_ICON_DIR := "res://assets/icons/people/emotions/"
+const STAFF_ICON_DIR := "res://assets/icons/people/staff/"
+const GUEST_ICON_FILES := {
+	"poor": "guest_poor.svg",
+	"low": "guest_low.svg",
+	"medium": "guest_medium.svg",
+	"wealthy": "guest_wealthy.svg",
+	"vip_special": "guest_vip_special.svg",
+}
+const GUEST_STYLES := {
+	"poor": {"desaturate": 0.9, "tint": Color(0.75, 0.78, 0.85), "scale": 0.86},
+	"low": {"desaturate": 0.45, "tint": Color(0.90, 0.93, 0.98), "scale": 0.95},
+	"medium": {"desaturate": 0.15, "tint": Color(1.0, 1.0, 1.0), "scale": 1.06},
+	"wealthy": {"desaturate": 0.0, "tint": Color(1.0, 0.96, 0.76), "scale": 1.18},
+	"vip_special": {"desaturate": 0.0, "tint": Color(1.0, 0.90, 0.52), "scale": 1.30},
+}
+
 var _guest_nodes: Dictionary = {} # key "group:idx" -> Dictionary of nodes
+var _guest_icons: Dictionary[String, Texture2D] = {}
+var _emotion_icons: Dictionary[String, Texture2D] = {}
+var _staff_icons: Dictionary[String, Texture2D] = {}
 var _furniture_nodes: Dictionary = {} # object_id -> Dictionary
 var _spotlights: Array[Dictionary] = []
 var _disco_gobo_light: PointLight2D
@@ -60,7 +81,7 @@ func _ready() -> void:
 	add_child(camera)
 
 	ambient_modulate = CanvasModulate.new()
-	ambient_modulate.color = Color(0.42, 0.42, 0.62, 1.0)
+	ambient_modulate.color = Color(0.70, 0.68, 0.88, 1.0)
 	add_child(ambient_modulate)
 
 	floor_layer = TileMapLayer.new()
@@ -105,6 +126,7 @@ func _ready() -> void:
 	particles_layer.z_index = 15
 	add_child(particles_layer)
 
+	_load_people_icons()
 	_build_disco_lighting()
 	_build_particles()
 
@@ -303,12 +325,18 @@ func _rebuild_entrance(cell_px: int) -> void:
 	light.position = ent_center + Vector2(0.0, -4.0)
 	light.shadow_enabled = true
 	light.shadow_filter = Light2D.SHADOW_FILTER_PCF5
-	light.shadow_color = Color(0.01, 0.01, 0.04, 0.72)
+	light.shadow_color = Color(0.05, 0.04, 0.14, 0.36)
 	entrance_node.add_child(light)
 
-	# Bouncer standing to the left of the entrance velvet rope
+	# Friendly staff / door host at the entrance
 	var bouncer := Sprite2D.new()
-	bouncer.texture = ClubArtLibrary.staff_texture("bouncer")
+	bouncer.texture = _staff_icons.get("waitress", ClubArtLibrary.staff_texture("bouncer"))
+	bouncer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	bouncer.material = _unshaded_mat
+	var btex := bouncer.texture
+	if btex != null:
+		var s := 20.0 / maxf(1.0, float(btex.get_width()))
+		bouncer.scale = Vector2(s, s)
 	bouncer.position = ent_center + Vector2(-float(cell_px) * 0.85, -4.0)
 	entrance_node.add_child(bouncer)
 
@@ -374,7 +402,7 @@ func _rebuild_furniture(cell_px: int) -> void:
 		light.shadow_enabled = cast_shadows
 		if cast_shadows:
 			light.shadow_filter = Light2D.SHADOW_FILTER_PCF5
-			light.shadow_color = Color(0.01, 0.01, 0.03, 0.65)
+			light.shadow_color = Color(0.05, 0.04, 0.14, 0.36)
 		root_node.add_child(light)
 
 		if obj.type == VenueObject.Type.BAR or obj.type == VenueObject.Type.DJ:
@@ -388,12 +416,22 @@ func _rebuild_furniture(cell_px: int) -> void:
 		var staff_sprite: Sprite2D = null
 		if obj.type == VenueObject.Type.BAR:
 			staff_sprite = Sprite2D.new()
-			staff_sprite.texture = ClubArtLibrary.staff_texture("bartender")
+			staff_sprite.texture = _staff_icons.get("bartender", ClubArtLibrary.staff_texture("bartender"))
+			staff_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			staff_sprite.material = _unshaded_mat
+			if staff_sprite.texture != null:
+				var bs := 20.0 / maxf(1.0, float(staff_sprite.texture.get_width()))
+				staff_sprite.scale = Vector2(bs, bs)
 			staff_sprite.position = Vector2(0.0, -4.0)
 			root_node.add_child(staff_sprite)
 		elif obj.type == VenueObject.Type.DJ:
 			staff_sprite = Sprite2D.new()
-			staff_sprite.texture = ClubArtLibrary.staff_texture("dj")
+			staff_sprite.texture = _staff_icons.get("dj", ClubArtLibrary.staff_texture("dj"))
+			staff_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			staff_sprite.material = _unshaded_mat
+			if staff_sprite.texture != null:
+				var ds := 22.0 / maxf(1.0, float(staff_sprite.texture.get_width()))
+				staff_sprite.scale = Vector2(ds, ds)
 			staff_sprite.position = Vector2(0.0, -10.0)
 			root_node.add_child(staff_sprite)
 
@@ -686,28 +724,41 @@ func _sync_guests(emotion_engine: EmotionEngine, alpha: float,
 
 			var walking: bool = is_walking_fn.call(group)
 			var visual: Dictionary = {} if walking or at_bar else emotion_engine.get_group_visual(group.id)
-			var emotion_id := str(visual.get("emotion_id", ""))
-			var show_badge := not str(visual.get("icon", "")).is_empty() and not emotion_id.is_empty()
+			var override_icon := str(visual.get("icon", ""))
 			var base_pose: Dictionary = visual.get("pose", {})
+			var icon_cap := _icon_cap_for_object(venue_object, at_bar)
+			var base_icon := 20.0
+			var seg_color: Color = segment_colors.get(group.segment_id, Color(0.58, 0.74, 0.96))
 
 			for member_data in draw_members:
 				var idx := int(member_data["index"])
+				var member_segment := str(member_data["segment_id"])
 				var key := "%d:%d" % [group.id, idx]
 				seen[key] = true
-				var node_data := _get_or_create_guest_node(key, str(member_data["segment_id"]),
-					group.id + idx * 7, group.special, segment_colors)
+				var node_data := _get_or_create_guest_node(key, member_segment,
+					group.id + idx * 7, group.special, seg_color)
 
 				var root: Node2D = node_data["root"]
 				var sprite: Sprite2D = node_data["sprite"]
-				var badge: Sprite2D = node_data["badge"]
+				var backdrop: Sprite2D = node_data["backdrop"]
 				var drink: Sprite2D = node_data["drink"]
 				var halo: Sprite2D = node_data["halo"]
+
+				var style := _guest_style(member_segment)
+				var target_px := minf(base_icon * float(style["scale"]), icon_cap)
+				var tex: Texture2D = _guest_icons.get(member_segment, ClubArtLibrary.guest_texture(member_segment, group.id + idx * 7))
+				var tint: Color = style["tint"]
+				if not override_icon.is_empty() and _emotion_icons.has(override_icon):
+					tex = _emotion_icons[override_icon]
+					tint = Color.WHITE
+				sprite.texture = tex
+				var tex_w := maxf(1.0, float(tex.get_width())) if tex != null else 24.0
+				var base_scale := target_px / tex_w
 
 				var pose: Dictionary = base_pose
 				if walking:
 					pose = walk_pose_fn.call(group.id, idx)
 				elif at_bar or seated:
-					# Subtle idle club groove even between emotion bursts
 					if pose.is_empty():
 						var groove := sin(_anim_time * 4.2 + float(group.id * 3 + idx))
 						pose = {
@@ -724,20 +775,20 @@ func _sync_guests(emotion_engine: EmotionEngine, alpha: float,
 
 				var pt: Vector2 = member_data["point"]
 				root.position = pt + offset
-				sprite.scale = scale_vec
+				sprite.scale = Vector2(base_scale * scale_vec.x, base_scale * scale_vec.y)
 				sprite.rotation = rot
-				sprite.modulate.a = p_alpha
+				sprite.modulate = Color(tint.r, tint.g, tint.b, p_alpha)
 
-				drink.visible = seated or at_bar
+				if backdrop != null:
+					var bd_scale := (target_px * 1.15) / 24.0
+					backdrop.scale = Vector2(bd_scale, bd_scale)
+					backdrop.modulate.a = 0.55 * p_alpha
+
+				drink.visible = (seated or at_bar) and override_icon.is_empty()
 				if halo != null:
 					halo.visible = group.special
 					if group.special:
 						halo.rotation = _anim_time * 1.1
-
-				badge.visible = show_badge
-				if show_badge:
-					badge.texture = ClubArtLibrary.emotion_badge_texture(emotion_id)
-					badge.position = Vector2(0.0, -16.0 + sin(_anim_time * 6.0) * 1.5)
 
 	for key in _guest_nodes.keys():
 		if not seen.has(key):
@@ -763,22 +814,30 @@ func _collect_members(group: GuestGroup, alpha: float, cell_px: float) -> Array[
 
 
 func _get_or_create_guest_node(key: String, segment_id: String, variant: int, is_special: bool,
-		_segment_colors: Dictionary) -> Dictionary:
+		seg_color: Color) -> Dictionary:
 	if _guest_nodes.has(key):
 		return _guest_nodes[key]
 	var root := Node2D.new()
 	guests_layer.add_child(root)
 
-	var sprite := Sprite2D.new()
-	sprite.texture = ClubArtLibrary.guest_texture(segment_id, variant)
-	root.add_child(sprite)
-	root.scale = Vector2(1.18, 1.18)
+	var backdrop := Sprite2D.new()
+	backdrop.texture = ClubArtLibrary.particle_dot_texture(24)
+	backdrop.material = _unshaded_mat
+	backdrop.modulate = Color(0.02, 0.02, 0.06, 0.65)
+	backdrop.z_index = -1
+	root.add_child(backdrop)
 
-	# Small bright cocktail glass in hand when seated/at bar
+	var sprite := Sprite2D.new()
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	sprite.material = _unshaded_mat
+	sprite.texture = _guest_icons.get(segment_id, ClubArtLibrary.guest_texture(segment_id, variant))
+	root.add_child(sprite)
+
+	# Small bright cocktail glass near hand when seated/at bar
 	var drink := Sprite2D.new()
 	drink.texture = _make_drink_icon(variant)
 	drink.material = _unshaded_mat
-	drink.position = Vector2(7.0, 2.0)
+	drink.position = Vector2(9.0, 4.0)
 	drink.visible = false
 	root.add_child(drink)
 
@@ -788,25 +847,82 @@ func _get_or_create_guest_node(key: String, segment_id: String, variant: int, is
 		halo = Sprite2D.new()
 		halo.texture = ClubArtLibrary.particle_dot_texture(24)
 		halo.material = _add_unshaded_mat
-		halo.modulate = Color(1.0, 0.85, 0.30, 0.45)
+		halo.modulate = Color(1.0, 0.85, 0.30, 0.55)
+		halo.scale = Vector2(1.35, 1.35)
 		halo.z_index = -1
 		root.add_child(halo)
-
-	var badge := Sprite2D.new()
-	badge.material = _unshaded_mat
-	badge.z_index = 2
-	badge.visible = false
-	root.add_child(badge)
+	else:
+		# Subtle segment aura on floor
+		var aura := Sprite2D.new()
+		aura.texture = ClubArtLibrary.particle_dot_texture(24)
+		aura.material = _add_unshaded_mat
+		aura.modulate = Color(seg_color.r, seg_color.g, seg_color.b, 0.16)
+		aura.scale = Vector2(1.1, 1.1)
+		aura.z_index = -1
+		root.add_child(aura)
 
 	var data := {
 		"root": root,
 		"sprite": sprite,
+		"backdrop": backdrop,
 		"drink": drink,
 		"halo": halo,
-		"badge": badge,
 	}
 	_guest_nodes[key] = data
 	return data
+
+
+func _load_people_icons() -> void:
+	_guest_icons.clear()
+	for segment_id in GUEST_ICON_FILES:
+		var path: String = GUEST_ICON_DIR + str(GUEST_ICON_FILES[segment_id])
+		if ResourceLoader.exists(path):
+			var texture := load(path) as Texture2D
+			if texture != null:
+				var style := _guest_style(str(segment_id))
+				_guest_icons[segment_id] = _desaturate_texture(texture, float(style["desaturate"]))
+	_emotion_icons.clear()
+	for file_name in EmotionCatalog.icon_files():
+		var emotion_path: String = EMOTION_ICON_DIR + file_name
+		if ResourceLoader.exists(emotion_path):
+			var emotion_texture := load(emotion_path) as Texture2D
+			if emotion_texture != null:
+				_emotion_icons[file_name] = emotion_texture
+	_staff_icons.clear()
+	for role in ["bartender", "dj", "waitress"]:
+		var staff_path := "%sstaff_%s.svg" % [STAFF_ICON_DIR, role]
+		if ResourceLoader.exists(staff_path):
+			var tex := load(staff_path) as Texture2D
+			if tex != null:
+				_staff_icons[role] = tex
+
+
+func _guest_style(segment_id: String) -> Dictionary:
+	return GUEST_STYLES.get(segment_id, {"desaturate": 0.0, "tint": Color.WHITE, "scale": 1.0})
+
+
+func _desaturate_texture(texture: Texture2D, amount: float) -> Texture2D:
+	if amount <= 0.001:
+		return texture
+	var image := texture.get_image()
+	if image == null:
+		return texture
+	if image.is_compressed():
+		image.decompress()
+	image.adjust_bcs(1.0, 1.0, clampf(1.0 - amount, 0.0, 1.0))
+	return ImageTexture.create_from_image(image)
+
+
+func _icon_cap_for_object(venue_object: VenueObject, at_bar: bool) -> float:
+	if venue_object == null or not at_bar:
+		return INF
+	var slots := SeatingGeometry.bar_slot_positions(venue_object)
+	if slots.size() < 2:
+		return INF
+	var min_spacing := INF
+	for i in slots.size():
+		min_spacing = minf(min_spacing, slots[i].distance_to(slots[(i + 1) % slots.size()]))
+	return maxf(8.0, min_spacing * float(layout.venue_grid.cell_size_px) * 0.82)
 
 
 func _make_drink_icon(variant: int) -> ImageTexture:

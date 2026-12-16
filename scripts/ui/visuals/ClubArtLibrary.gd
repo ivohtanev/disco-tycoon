@@ -627,26 +627,26 @@ static func _paint_slate_tile(diff: Image, height: Image, spec: Image, ox: int, 
 			var edge := (x == 0 or y == 0 or x == s - 1 or y == s - 1)
 			var inner_bevel := (x == 1 or y == 1)
 			var n := _hash2(x + variant * 17, y + variant * 31)
-			var base := Color(0.155, 0.175, 0.285)
+			# Glossy warm indigo/plum terrazzo club tiles (tycoon-friendly, readable)
+			var base := Color(0.21, 0.20, 0.34)
 			if variant == 1:
-				base = Color(0.145, 0.165, 0.270)
+				base = Color(0.195, 0.185, 0.32)
 			elif variant == 2:
-				base = Color(0.170, 0.188, 0.305)
-			var c := base.lightened((n - 0.5) * 0.14)
+				base = Color(0.225, 0.215, 0.36)
+			var c := base.lightened((n - 0.5) * 0.12)
 			var h_val := 0.52 + (n - 0.5) * 0.08
-			var sp := 0.34 + n * 0.22
+			var sp := 0.38 + n * 0.22
 			if edge:
-				c = Color(0.06, 0.07, 0.12)
-				h_val = 0.22
-				sp = 0.10
+				c = Color(0.11, 0.10, 0.20)
+				h_val = 0.26
+				sp = 0.14
 			elif inner_bevel:
-				c = c.lightened(0.22)
+				c = c.lightened(0.20)
 				h_val = 0.68
-				sp = 0.48
-			# Subtle diagonal stone vein on variant 3
-			if variant == 3 and absi((x + y) - s) <= 1 and n > 0.35:
-				c = c.darkened(0.15)
-				h_val = 0.40
+				sp = 0.52
+			if variant == 3 and (x + y) % 10 == 0 and n > 0.45:
+				c = c.lightened(0.14)
+				h_val = 0.58
 			diff.set_pixel(ox + x, oy + y, c)
 			height.set_pixel(ox + x, oy + y, Color(h_val, h_val, h_val, 1.0))
 			spec.set_pixel(ox + x, oy + y, Color(sp, sp, sp, 1.0))
@@ -695,25 +695,24 @@ static func _paint_entrance_tile(diff: Image, height: Image, spec: Image, ox: in
 static func _paint_wall_tile(diff: Image, height: Image, spec: Image, ox: int, oy: int, s: int, variant: int) -> void:
 	for y in s:
 		for x in s:
-			var brick_row := y / 8
-			var offset := 8 if (brick_row % 2 == 1) else 0
-			var mortar := (y % 8 == 0) or ((x + offset) % 16 == 0)
+			# Sleek upholstered club wall panels with brass/neon trim
+			var seam := (x % 16 == 0) or (y == 0 or y == s - 1)
+			var cushion := (x % 16 > 2 and x % 16 < 14 and y > 3 and y < s - 5)
 			var n := _hash2(x + variant * 13, y + variant * 7)
-			var c := Color("#111424") if mortar else Color("#2a3252").lightened((n - 0.5) * 0.16)
-			if variant == 1 and y >= s - 4:
-				# Subtle neon baseboard strip
-				c = Color("#22d3ee") if y == s - 2 else Color("#0e7490")
+			var c := Color("#1c1733") if seam else (Color("#342959") if cushion else Color("#282047")).lightened((n - 0.5) * 0.10)
+			if y >= s - 4:
+				c = Color("#22d3ee") if (variant == 1 and y == s - 2) else Color("#433875")
 			diff.set_pixel(ox + x, oy + y, c)
-			var h_val := 0.25 if mortar else 0.78
+			var h_val := 0.30 if seam else (0.82 if cushion else 0.65)
 			height.set_pixel(ox + x, oy + y, Color(h_val, h_val, h_val, 1.0))
-			spec.set_pixel(ox + x, oy + y, Color(0.28, 0.28, 0.28, 1.0))
+			spec.set_pixel(ox + x, oy + y, Color(0.35, 0.35, 0.35, 1.0))
 
 
 static func _paint_pillar_tile(diff: Image, height: Image, spec: Image, ox: int, oy: int, s: int) -> void:
 	for y in s:
 		for x in s:
 			var rim := (x <= 2 or y <= 2 or x >= s - 3 or y >= s - 3)
-			var c := Color("#27304d") if rim else Color("#14192b")
+			var c := Color("#4c3b7a") if rim else Color("#282047")
 			diff.set_pixel(ox + x, oy + y, c)
 			var h_val := 0.88 if rim else 0.70
 			height.set_pixel(ox + x, oy + y, Color(h_val, h_val, h_val, 1.0))

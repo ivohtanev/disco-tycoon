@@ -2,8 +2,8 @@ class_name GameModeController
 extends Control
 
 ## Player-facing game controller. It owns the config, layout, simulation
-## and game progression, handles the initial bar placement and forwards
-## UI actions. All balance and progression decisions live in the managers.
+## and game progression, handles the initial bar placement and hosts the
+## always-accessible side Upgrade Shop alongside the live venue canvas.
 
 @onready var canvas: VenueCanvas = $VenueCanvas
 @onready var ui_root: Control = $UiRoot
@@ -13,9 +13,10 @@ var layout: LayoutManager
 var simulation: SimulationController
 var progression: GameProgression
 
+var playfield_ui: Control
+var shop_drawer: PanelContainer
 var hud: GameHud
 var shop: ShopPanel
-var shop_modal: ModalPopup
 var hint_label: Label
 var overlay_label: Label
 var left_row: HBoxContainer
@@ -26,7 +27,9 @@ var shop_button: Button
 var menu_button: Button
 
 var placing_bar: bool = true
+var sidebar_open: bool = true
 
+const SIDEBAR_WIDTH := 384.0
 const SPEEDS: Array[float] = [1.0, 2.0, 4.0]
 var speed_index: int = 0
 
@@ -44,23 +47,29 @@ func _ready() -> void:
 	canvas.minimal_labels = true
 	canvas.placement_center = true
 	canvas.show_debug_overlay = false
-	canvas.content_padding = Vector4(24.0, 66.0, 96.0, 52.0)
+	canvas.content_padding = Vector4(20.0, 66.0, 82.0, 52.0)
 	canvas.cell_clicked.connect(_on_cell_clicked)
 	_build_ui()
+	_apply_sidebar_layout()
 	_start_new_game()
 
 
 func _build_ui() -> void:
+	playfield_ui = Control.new()
+	playfield_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	playfield_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_root.add_child(playfield_ui)
+
 	var hud_wrap := CenterContainer.new()
 	hud_wrap.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	hud_wrap.offset_top = 8
 	hud_wrap.offset_bottom = 54
 	hud_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_root.add_child(hud_wrap)
+	playfield_ui.add_child(hud_wrap)
 
 	var hud_pill := PanelContainer.new()
 	hud_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_pill.add_theme_stylebox_override("panel", _glass_pill_style(Color(0.18, 0.45, 0.72, 0.55), 20))
+	hud_pill.add_theme_stylebox_override("panel", _glass_pill_style(Color(0.18, 0.55, 0.82, 0.55), 20))
 	hud_wrap.add_child(hud_pill)
 
 	hud = GameHud.new()
@@ -69,7 +78,7 @@ func _build_ui() -> void:
 
 	left_row = HBoxContainer.new()
 	left_row.add_theme_constant_override("separation", 10)
-	ui_root.add_child(left_row)
+	playfield_ui.add_child(left_row)
 
 	pause_button = _make_playback_button("pause", "Pause or resume the club.", _on_pause_pressed)
 	left_row.add_child(pause_button)
@@ -90,23 +99,23 @@ func _build_ui() -> void:
 	left_row.add_child(speed_button)
 
 	right_column = VBoxContainer.new()
-	right_column.add_theme_constant_override("separation", 12)
-	ui_root.add_child(right_column)
+	right_column.add_theme_constant_override("separation", 10)
+	playfield_ui.add_child(right_column)
 
 	menu_button = _make_main_button("menu", "Return to the main menu.", _on_menu_pressed)
 	right_column.add_child(menu_button)
-	shop_button = _make_main_button("shop", "Shop and upgrades", _on_shop_pressed)
+	shop_button = _make_main_button("shop", "Show upgrades sidebar", _on_shop_pressed)
 	right_column.add_child(shop_button)
 
 	left_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-	right_column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	right_column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 
 	var hint_wrap := CenterContainer.new()
 	hint_wrap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	hint_wrap.offset_top = -42
 	hint_wrap.offset_bottom = -8
 	hint_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_root.add_child(hint_wrap)
+	playfield_ui.add_child(hint_wrap)
 
 	var hint_pill := PanelContainer.new()
 	hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -130,13 +139,40 @@ func _build_ui() -> void:
 	overlay_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
 	overlay_label.add_theme_constant_override("shadow_offset_y", 2)
 	overlay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_root.add_child(overlay_label)
+	playfield_ui.add_child(overlay_label)
+
+	# Always-accessible docked right upgrades sidebar
+	shop_drawer = PanelContainer.new()
+	shop_drawer.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	shop_drawer.offset_left = -SIDEBAR_WIDTH
+	shop_drawer.add_theme_stylebox_override("panel", _drawer_style())
+	ui_root.add_child(shop_drawer)
 
 	shop = ShopPanel.new()
-	shop_modal = ModalPopup.new()
-	ui_root.add_child(shop_modal)
-	shop_modal.configure("SHOP & UPGRADES", "shop", shop)
+	shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shop.collapse_requested.connect(_toggle_sidebar)
+	shop_drawer.add_child(shop)
 	shop.setup(self)
+
+
+func _apply_sidebar_layout() -> void:
+	var right_inset := -SIDEBAR_WIDTH if sidebar_open else 0.0
+	if canvas != null:
+		canvas.offset_right = right_inset
+	if playfield_ui != null:
+		playfield_ui.offset_right = right_inset
+	if shop_drawer != null:
+		shop_drawer.visible = sidebar_open
+	if shop_button != null:
+		shop_button.visible = not sidebar_open
+
+
+func _toggle_sidebar() -> void:
+	sidebar_open = not sidebar_open
+	_apply_sidebar_layout()
+	if canvas != null:
+		canvas.queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -261,7 +297,7 @@ func _make_playback_button(icon_id: String, tooltip: String, callback: Callable)
 
 
 func _make_main_button(icon_id: String, tooltip: String, callback: Callable) -> Button:
-	var diameter := 68.0
+	var diameter := 56.0
 	var button := Button.new()
 	button.icon = UiIcons.get_icon(icon_id)
 	button.expand_icon = true
@@ -282,7 +318,7 @@ func _make_main_button(icon_id: String, tooltip: String, callback: Callable) -> 
 
 func _glass_pill_style(border: Color, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.04, 0.05, 0.12, 0.82)
+	style.bg_color = Color(0.04, 0.05, 0.12, 0.84)
 	style.border_color = border
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(radius)
@@ -292,6 +328,18 @@ func _glass_pill_style(border: Color, radius: int) -> StyleBoxFlat:
 	style.content_margin_right = 18
 	style.content_margin_top = 4
 	style.content_margin_bottom = 4
+	return style
+
+
+func _drawer_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.045, 0.10, 0.96)
+	style.border_color = Color(0.18, 0.45, 0.72, 0.6)
+	style.border_width_left = 2
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
 	return style
 
 
@@ -319,8 +367,9 @@ func _refresh_playback_buttons() -> void:
 
 
 func _on_shop_pressed() -> void:
+	sidebar_open = true
+	_apply_sidebar_layout()
 	shop.refresh()
-	shop_modal.open()
 
 
 func _on_pause_pressed() -> void:
