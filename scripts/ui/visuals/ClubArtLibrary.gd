@@ -584,6 +584,25 @@ static func radial_light_texture(size_px: int = 256) -> GradientTexture2D:
 	return tex
 
 
+static func flat_circle_texture(size_px: int = 128) -> ImageTexture:
+	var key := "flat_circle_%d" % size_px
+	if _cache.has(key):
+		return _cache[key]
+	var img := Image.create(size_px, size_px, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var center := float(size_px) * 0.5
+	var radius := float(size_px) * 0.5 - 1.0
+	for y in size_px:
+		for x in size_px:
+			var d := Vector2(float(x) + 0.5 - center, float(y) + 0.5 - center).length()
+			var a := clampf(radius + 0.5 - d, 0.0, 1.0)
+			if a > 0.0:
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
 static func disco_gobo_texture(size_px: int = 256) -> ImageTexture:
 	var key := "disco_gobo_%d" % size_px
 	if _cache.has(key):
@@ -627,26 +646,26 @@ static func _paint_slate_tile(diff: Image, height: Image, spec: Image, ox: int, 
 			var edge := (x == 0 or y == 0 or x == s - 1 or y == s - 1)
 			var inner_bevel := (x == 1 or y == 1)
 			var n := _hash2(x + variant * 17, y + variant * 31)
-			# Glossy warm indigo/plum terrazzo club tiles (tycoon-friendly, readable)
-			var base := Color(0.21, 0.20, 0.34)
+			var base := Color(0.155, 0.175, 0.285)
 			if variant == 1:
-				base = Color(0.195, 0.185, 0.32)
+				base = Color(0.145, 0.165, 0.270)
 			elif variant == 2:
-				base = Color(0.225, 0.215, 0.36)
-			var c := base.lightened((n - 0.5) * 0.12)
+				base = Color(0.170, 0.188, 0.305)
+			var c := base.lightened((n - 0.5) * 0.14)
 			var h_val := 0.52 + (n - 0.5) * 0.08
-			var sp := 0.38 + n * 0.22
+			var sp := 0.34 + n * 0.22
 			if edge:
-				c = Color(0.11, 0.10, 0.20)
-				h_val = 0.26
-				sp = 0.14
+				c = Color(0.06, 0.07, 0.12)
+				h_val = 0.22
+				sp = 0.10
 			elif inner_bevel:
-				c = c.lightened(0.20)
+				c = c.lightened(0.22)
 				h_val = 0.68
-				sp = 0.52
-			if variant == 3 and (x + y) % 10 == 0 and n > 0.45:
-				c = c.lightened(0.14)
-				h_val = 0.58
+				sp = 0.48
+			# Subtle diagonal stone vein on variant 3
+			if variant == 3 and absi((x + y) - s) <= 1 and n > 0.35:
+				c = c.darkened(0.15)
+				h_val = 0.40
 			diff.set_pixel(ox + x, oy + y, c)
 			height.set_pixel(ox + x, oy + y, Color(h_val, h_val, h_val, 1.0))
 			spec.set_pixel(ox + x, oy + y, Color(sp, sp, sp, 1.0))

@@ -7,7 +7,6 @@ extends Node2D
 ## disco shaders to create an atmospheric 2D nightclub.
 
 const DISCO_FLOOR_SHADER: Shader = preload("res://assets/shaders/disco_floor.gdshader")
-const LIGHT_BEAM_SHADER: Shader = preload("res://assets/shaders/light_beam.gdshader")
 const ClubArtLibrary = preload("res://scripts/ui/visuals/ClubArtLibrary.gd")
 
 var config: ConfigManager
@@ -21,6 +20,7 @@ var wall_layer: TileMapLayer
 var wall_occluders: Node2D
 var dancefloor_rect: ColorRect
 var dancefloor_material: ShaderMaterial
+var floor_lights_layer: Node2D
 var furniture_layer: Node2D
 var entrance_node: Node2D
 var guests_layer: Node2D
@@ -50,8 +50,7 @@ var _guest_icons: Dictionary[String, Texture2D] = {}
 var _emotion_icons: Dictionary[String, Texture2D] = {}
 var _staff_icons: Dictionary[String, Texture2D] = {}
 var _furniture_nodes: Dictionary = {} # object_id -> Dictionary
-var _spotlights: Array[Dictionary] = []
-var _disco_gobo_light: PointLight2D
+var _rgb_floor_lights: Array[Dictionary] = []
 var _disco_ball_sprite: Sprite2D
 var _haze_particles: GPUParticles2D
 var _disco_particles: GPUParticles2D
@@ -104,6 +103,10 @@ func _ready() -> void:
 	dancefloor_rect.z_index = -7
 	dancefloor_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dancefloor_rect)
+
+	floor_lights_layer = Node2D.new()
+	floor_lights_layer.z_index = -5
+	add_child(floor_lights_layer)
 
 	entrance_node = Node2D.new()
 	entrance_node.z_index = -4
@@ -446,49 +449,32 @@ func _rebuild_furniture(cell_px: int) -> void:
 
 
 func _build_disco_lighting() -> void:
-	var beam_colors := [
-		Color(0.13, 0.85, 0.98, 0.34),
-		Color(0.96, 0.25, 0.65, 0.32),
-		Color(0.62, 0.38, 1.00, 0.28),
-		Color(0.64, 0.92, 0.22, 0.24),
+	# Three flat additive RGB floor lights: separate disks read R/G/B and
+	# overlaps add to yellow (RG), cyan (GB), magenta (BR) and white (RGB).
+	var circle_texture := ClubArtLibrary.flat_circle_texture(128)
+	var additive_material := CanvasItemMaterial.new()
+	additive_material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	additive_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var light_colors := [
+		Color(1.0, 0.0, 0.0, 1.0),
+		Color(0.0, 1.0, 0.0, 1.0),
+		Color(0.0, 0.0, 1.0, 1.0),
 	]
-	for i in beam_colors.size():
-		var mat := ShaderMaterial.new()
-		mat.shader = LIGHT_BEAM_SHADER
-		mat.set_shader_parameter("beam_color", beam_colors[i])
-		var beam := ColorRect.new()
-		beam.material = mat
-		beam.size = Vector2(120.0, 290.0)
-		beam.pivot_offset = Vector2(60.0, 0.0)
-		beam.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lighting_layer.add_child(beam)
-
-		var spot := PointLight2D.new()
-		spot.texture = ClubArtLibrary.radial_light_texture()
-		var c: Color = beam_colors[i]
-		spot.color = Color(c.r, c.g, c.b, 1.0)
-		spot.energy = 0.75
-		spot.texture_scale = 1.65
-		spot.height = 30.0
-		lighting_layer.add_child(spot)
-
-		_spotlights.append({
-			"beam": beam,
-			"mat": mat,
-			"spot": spot,
-			"phase": float(i) * 1.57,
-			"base_color": c,
+	var phases := [2.04, 3.92, 5.61]
+	for i in light_colors.size():
+		var disk := Sprite2D.new()
+		disk.texture = circle_texture
+		disk.material = additive_material
+		disk.modulate = light_colors[i]
+		disk.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		floor_lights_layer.add_child(disk)
+		_rgb_floor_lights.append({
+			"sprite": disk,
+			"phase": float(phases[i]),
+			"base_scale": 1.08,
 		})
 
-	# Rotating mirror-ball gobo light + tiny disco ball fixture
-	_disco_gobo_light = PointLight2D.new()
-	_disco_gobo_light.texture = ClubArtLibrary.disco_gobo_texture()
-	_disco_gobo_light.color = Color("#e0f2fe")
-	_disco_gobo_light.energy = 0.65
-	_disco_gobo_light.texture_scale = 2.4
-	_disco_gobo_light.height = 36.0
-	lighting_layer.add_child(_disco_gobo_light)
-
+	# Tiny decorative disco ball fixture above the dancefloor
 	_disco_ball_sprite = Sprite2D.new()
 	_disco_ball_sprite.texture = _make_disco_ball_texture()
 	_disco_ball_sprite.material = _unshaded_mat
@@ -514,24 +500,17 @@ func _make_disco_ball_texture() -> ImageTexture:
 
 func _layout_disco_rig(pixel_size: Vector2) -> void:
 	var center := dancefloor_rect.position + dancefloor_rect.size * 0.5
-	if _disco_gobo_light != null:
-		_disco_gobo_light.position = center
 	if _disco_ball_sprite != null:
 		_disco_ball_sprite.position = Vector2(center.x, maxf(18.0, dancefloor_rect.position.y - 16.0))
 
 	var anchors := [
-		Vector2(pixel_size.x * 0.18, 6.0),
-		Vector2(pixel_size.x * 0.82, 6.0),
-		Vector2(pixel_size.x * 0.38, 6.0),
-		Vector2(pixel_size.x * 0.62, 6.0),
+		Vector2(pixel_size.x * 0.27, 6.0),
+		Vector2(pixel_size.x * 0.50, 6.0),
+		Vector2(pixel_size.x * 0.73, 6.0),
 	]
-	for i in _spotlights.size():
-		var entry := _spotlights[i]
-		var beam: ColorRect = entry["beam"]
-		var anchor: Vector2 = anchors[i % anchors.size()]
-		beam.position = anchor - Vector2(beam.pivot_offset.x, 0.0)
-		beam.size.y = pixel_size.y * 0.85
-		entry["anchor"] = anchor
+	for i in _rgb_floor_lights.size():
+		var entry := _rgb_floor_lights[i]
+		entry["anchor"] = anchors[i % anchors.size()]
 
 
 func _build_particles() -> void:
@@ -633,12 +612,6 @@ func _animate_disco_environment() -> void:
 		dancefloor_material.set_shader_parameter("intensity", clampf(0.28 + hype * 0.55, 0.28, 1.35))
 		dancefloor_material.set_shader_parameter("bpm_speed", bpm)
 
-	if _disco_gobo_light != null:
-		_disco_gobo_light.rotation = _anim_time * (0.28 if dj_active else 0.12)
-		_disco_gobo_light.energy = 0.42 + hype * 0.45
-		var hue := fposmod(_anim_time * 0.07, 1.0)
-		_disco_gobo_light.color = Color.from_hsv(hue, 0.45, 1.0)
-
 	if _disco_ball_sprite != null:
 		_disco_ball_sprite.rotation = sin(_anim_time * 1.4) * 0.12
 		var shimmer := 0.92 + 0.15 * sin(_anim_time * 5.0)
@@ -647,35 +620,26 @@ func _animate_disco_environment() -> void:
 	if _disco_particles != null:
 		_disco_particles.emitting = dj_active or (simulation != null and simulation.state.active_persons() > 0)
 
-	var pixel_size := layout.venue_grid.pixel_size()
-	for i in _spotlights.size():
-		var entry := _spotlights[i]
-		var beam: ColorRect = entry["beam"]
-		var mat: ShaderMaterial = entry["mat"]
-		var spot: PointLight2D = entry["spot"]
+	_animate_rgb_floor_lights(layout.venue_grid.pixel_size(), hype, dj_active)
+
+
+func _animate_rgb_floor_lights(pixel_size: Vector2, hype: float, dj_active: bool) -> void:
+	var margin := 76.0
+	for i in _rgb_floor_lights.size():
+		var entry := _rgb_floor_lights[i]
+		var disk: Sprite2D = entry["sprite"]
 		var phase: float = entry["phase"]
-		var base_c: Color = entry["base_color"]
-
-		var active_beam := dj_active or i < 2
-		beam.visible = active_beam
-		spot.visible = active_beam
-		if not active_beam:
-			continue
-
 		var sweep_speed := 0.55 + float(i) * 0.14 + (0.25 if dj_active else 0.0)
-		var angle := sin(_anim_time * sweep_speed + phase) * 0.58
-		beam.rotation = angle
-		var alpha_scale := 0.55 + hype * 0.42
-		mat.set_shader_parameter("anim_time", _anim_time)
-		mat.set_shader_parameter("beam_color", Color(base_c.r, base_c.g, base_c.b, base_c.a * alpha_scale))
-
+		var angle := sin(_anim_time * sweep_speed + phase) * 0.80
 		var anchor: Vector2 = entry.get("anchor", Vector2(pixel_size.x * 0.5, 0.0))
 		var dir := Vector2(-sin(angle), cos(angle))
 		var target := anchor + dir * (pixel_size.y * 0.58)
-		target.x = clampf(target.x, 32.0, pixel_size.x - 32.0)
-		target.y = clampf(target.y, 32.0, pixel_size.y - 32.0)
-		spot.position = target
-		spot.energy = 0.45 + hype * 0.42
+		target.x = clampf(target.x, margin, maxf(margin, pixel_size.x - margin))
+		target.y = clampf(target.y, margin, maxf(margin, pixel_size.y - margin))
+		disk.position = target
+		var pulse := 1.0 + 0.04 * sin(_anim_time * (2.2 + hype) * 1.4 + phase)
+		var scale_value := float(entry["base_scale"]) * pulse
+		disk.scale = Vector2(scale_value, scale_value)
 
 
 func _animate_furniture_staff() -> void:
