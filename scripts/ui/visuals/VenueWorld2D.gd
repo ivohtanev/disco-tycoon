@@ -455,10 +455,12 @@ func _build_disco_lighting() -> void:
 	var additive_material := CanvasItemMaterial.new()
 	additive_material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	additive_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	# Low alpha keeps the disks translucent so the floor reads through them.
+	var light_alpha := 0.25
 	var light_colors := [
-		Color(1.0, 0.0, 0.0, 1.0),
-		Color(0.0, 1.0, 0.0, 1.0),
-		Color(0.0, 0.0, 1.0, 1.0),
+		Color(1.0, 0.0, 0.0, light_alpha),
+		Color(0.0, 1.0, 0.0, light_alpha),
+		Color(0.0, 0.0, 1.0, light_alpha),
 	]
 	var phases := [2.04, 3.92, 5.61]
 	for i in light_colors.size():
