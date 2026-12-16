@@ -15,8 +15,8 @@ var fps_pill: StatusPill
 
 func _ready() -> void:
 	alignment = BoxContainer.ALIGNMENT_CENTER
-	add_theme_constant_override("separation", 28)
-	custom_minimum_size = Vector2(0, 46)
+	add_theme_constant_override("separation", 24)
+	custom_minimum_size = Vector2(0, 34)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	cash_pill = StatusPill.new("cash", NeonTheme.GOLD, 18)

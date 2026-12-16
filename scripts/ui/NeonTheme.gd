@@ -4,12 +4,12 @@ extends RefCounted
 ## Neon-noir UI palette and theme builder for the player-facing mode.
 ## Kept in code so the prototype needs no external theme resources.
 
-const BG := Color("#07070f")
-const PANEL := Color("#10101c")
-const PANEL_LIGHT := Color("#151527")
-const BORDER := Color("#262643")
-const TEXT := Color("#e6e9f2")
-const MUTED := Color("#8b93a7")
+const BG := Color("#05060d")
+const PANEL := Color(0.055, 0.062, 0.125, 0.94)
+const PANEL_LIGHT := Color(0.085, 0.095, 0.185, 0.96)
+const BORDER := Color("#2c345a")
+const TEXT := Color("#eef2ff")
+const MUTED := Color("#94a3b8")
 const CYAN := Color("#22d3ee")
 const MAGENTA := Color("#f472b6")
 const LIME := Color("#a3e635")
@@ -74,11 +74,13 @@ static func _panel_style(bg: Color, border: Color) -> StyleBoxFlat:
 	style.bg_color = bg
 	style.border_color = border
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
+	style.set_corner_radius_all(8)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	style.shadow_size = 10
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
 	return style
 
 
@@ -87,9 +89,9 @@ static func _button_style(bg: Color, border: Color) -> StyleBoxFlat:
 	style.bg_color = bg
 	style.border_color = border
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 6
-	style.content_margin_bottom = 6
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
 	return style
