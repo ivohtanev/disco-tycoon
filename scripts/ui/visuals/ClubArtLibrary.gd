@@ -584,8 +584,8 @@ static func radial_light_texture(size_px: int = 256) -> GradientTexture2D:
 	return tex
 
 
-static func flat_circle_texture(size_px: int = 128) -> ImageTexture:
-	var key := "flat_circle_%d" % size_px
+static func blurred_circle_texture(size_px: int = 160) -> ImageTexture:
+	var key := "blurred_circle_%d" % size_px
 	if _cache.has(key):
 		return _cache[key]
 	var img := Image.create(size_px, size_px, false, Image.FORMAT_RGBA8)
@@ -595,7 +595,9 @@ static func flat_circle_texture(size_px: int = 128) -> ImageTexture:
 	for y in size_px:
 		for x in size_px:
 			var d := Vector2(float(x) + 0.5 - center, float(y) + 0.5 - center).length()
-			var a := clampf(radius + 0.5 - d, 0.0, 1.0)
+			var t := d / radius
+			# Flat luminous core that melts into a soft blurred rim.
+			var a := 1.0 - smoothstep(0.46, 1.0, t)
 			if a > 0.0:
 				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
 	var tex := ImageTexture.create_from_image(img)
@@ -643,29 +645,16 @@ static func particle_dot_texture(size_px: int = 16) -> ImageTexture:
 static func _paint_slate_tile(diff: Image, height: Image, spec: Image, ox: int, oy: int, s: int, variant: int) -> void:
 	for y in s:
 		for x in s:
-			var edge := (x == 0 or y == 0 or x == s - 1 or y == s - 1)
-			var inner_bevel := (x == 1 or y == 1)
+			# Seamless polished obsidian floor: same base everywhere with only
+			# fine grain, so no tile grid or per-cell patches are visible.
 			var n := _hash2(x + variant * 17, y + variant * 31)
+			var grain := _hash2((x + variant * 7) * 3 + 11, (y + variant * 13) * 3 + 7)
 			var base := Color(0.155, 0.175, 0.285)
-			if variant == 1:
-				base = Color(0.145, 0.165, 0.270)
-			elif variant == 2:
-				base = Color(0.170, 0.188, 0.305)
-			var c := base.lightened((n - 0.5) * 0.14)
-			var h_val := 0.52 + (n - 0.5) * 0.08
-			var sp := 0.34 + n * 0.22
-			if edge:
-				c = Color(0.06, 0.07, 0.12)
-				h_val = 0.22
-				sp = 0.10
-			elif inner_bevel:
-				c = c.lightened(0.22)
-				h_val = 0.68
-				sp = 0.48
-			# Subtle diagonal stone vein on variant 3
-			if variant == 3 and absi((x + y) - s) <= 1 and n > 0.35:
-				c = c.darkened(0.15)
-				h_val = 0.40
+			var c := base.lightened((n - 0.5) * 0.05 + (grain - 0.5) * 0.025)
+			if grain > 0.985:
+				c = c.darkened(0.05)
+			var h_val := 0.52 + (n - 0.5) * 0.02
+			var sp := 0.58 + (grain - 0.5) * 0.10
 			diff.set_pixel(ox + x, oy + y, c)
 			height.set_pixel(ox + x, oy + y, Color(h_val, h_val, h_val, 1.0))
 			spec.set_pixel(ox + x, oy + y, Color(sp, sp, sp, 1.0))

@@ -449,31 +449,43 @@ func _rebuild_furniture(cell_px: int) -> void:
 
 
 func _build_disco_lighting() -> void:
-	# Three flat additive RGB floor lights: separate disks read R/G/B and
-	# overlaps add to yellow (RG), cyan (GB), magenta (BR) and white (RGB).
-	var circle_texture := ClubArtLibrary.flat_circle_texture(128)
+	# Three additive RGB floor lights with soft blurred rims and wide halos.
+	# Overlaps still add to yellow (RG), cyan (GB), magenta (BR) and white (RGB).
+	var circle_texture := ClubArtLibrary.blurred_circle_texture(160)
+	var halo_texture := ClubArtLibrary.radial_light_texture()
 	var additive_material := CanvasItemMaterial.new()
 	additive_material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	additive_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	# Low alpha keeps the disks translucent so the floor reads through them.
-	var light_alpha := 0.25
-	var light_colors := [
-		Color(1.0, 0.0, 0.0, light_alpha),
-		Color(0.0, 1.0, 0.0, light_alpha),
-		Color(0.0, 0.0, 1.0, light_alpha),
+	# Low alpha keeps the lights translucent so the polished floor reads through.
+	var core_alpha := 0.22
+	var halo_alpha := 0.13
+	var colors := [
+		Color(1.0, 0.0, 0.0),
+		Color(0.0, 1.0, 0.0),
+		Color(0.0, 0.0, 1.0),
 	]
 	var phases := [2.04, 3.92, 5.61]
-	for i in light_colors.size():
+	for i in colors.size():
+		var base_color: Color = colors[i]
+		var halo := Sprite2D.new()
+		halo.texture = halo_texture
+		halo.material = additive_material
+		halo.modulate = Color(base_color.r, base_color.g, base_color.b, halo_alpha)
+		halo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		floor_lights_layer.add_child(halo)
+
 		var disk := Sprite2D.new()
 		disk.texture = circle_texture
 		disk.material = additive_material
-		disk.modulate = light_colors[i]
+		disk.modulate = Color(base_color.r, base_color.g, base_color.b, core_alpha)
 		disk.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		floor_lights_layer.add_child(disk)
 		_rgb_floor_lights.append({
 			"sprite": disk,
+			"halo": halo,
 			"phase": float(phases[i]),
-			"base_scale": 1.08,
+			"base_scale": 1.18,
+			"halo_scale": 1.04,
 		})
 
 	# Tiny decorative disco ball fixture above the dancefloor
@@ -630,6 +642,7 @@ func _animate_rgb_floor_lights(pixel_size: Vector2, hype: float, dj_active: bool
 	for i in _rgb_floor_lights.size():
 		var entry := _rgb_floor_lights[i]
 		var disk: Sprite2D = entry["sprite"]
+		var halo: Sprite2D = entry["halo"]
 		var phase: float = entry["phase"]
 		var sweep_speed := 0.55 + float(i) * 0.14 + (0.25 if dj_active else 0.0)
 		var angle := sin(_anim_time * sweep_speed + phase) * 0.80
@@ -642,6 +655,9 @@ func _animate_rgb_floor_lights(pixel_size: Vector2, hype: float, dj_active: bool
 		var pulse := 1.0 + 0.04 * sin(_anim_time * (2.2 + hype) * 1.4 + phase)
 		var scale_value := float(entry["base_scale"]) * pulse
 		disk.scale = Vector2(scale_value, scale_value)
+		halo.position = target
+		var halo_scale := float(entry["halo_scale"]) * (pulse + 0.03 * sin(_anim_time * 1.7 + phase))
+		halo.scale = Vector2(halo_scale, halo_scale)
 
 
 func _animate_furniture_staff() -> void:
