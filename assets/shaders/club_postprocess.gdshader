@@ -4,14 +4,14 @@ shader_type canvas_item;
 // soft 2D neon halation/bloom, subtle CRT phosphor scanlines, and Bayer-dithered
 // midnight-indigo edge falloff. Works identically in GL Compatibility and Forward+.
 
-uniform float bloom_strength : hint_range(0.0, 1.5) = 0.46;
-uniform float bloom_threshold : hint_range(0.2, 1.0) = 0.54;
-uniform float bloom_spread : hint_range(0.5, 6.0) = 2.4;
-uniform float vignette_strength : hint_range(0.0, 1.0) = 0.18;
-uniform float vignette_radius : hint_range(0.2, 1.5) = 1.05;
+uniform float bloom_strength : hint_range(0.0, 1.5) = 0.36;
+uniform float bloom_threshold : hint_range(0.2, 1.0) = 0.60;
+uniform float bloom_spread : hint_range(0.5, 6.0) = 2.1;
+uniform float vignette_strength : hint_range(0.0, 1.0) = 0.20;
+uniform float vignette_radius : hint_range(0.2, 1.5) = 1.08;
 uniform vec3 edge_tint : source_color = vec3(0.03, 0.025, 0.075);
-uniform float scanline_strength : hint_range(0.0, 0.2) = 0.015;
-uniform float chromatic_aberration : hint_range(0.0, 3.0) = 0.25;
+uniform float scanline_strength : hint_range(0.0, 0.2) = 0.012;
+uniform float chromatic_aberration : hint_range(0.0, 3.0) = 0.18;
 
 float bayer2(vec2 p) {
 	return mod(2.0 * p.x + 3.0 * p.y, 4.0);

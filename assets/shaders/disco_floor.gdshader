@@ -1,47 +1,71 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-// Reactive LED disco dancefloor tile shader.
+// Reactor-inspired LED dancefloor: crisp chamfered tiles with luminous
+// rims, hot diamond cores and a bright 4-colour neon palette (cyan, magenta,
+// amber, lime) pulse-synced to the DJ. Additive over the dark floor tile.
 
 uniform float anim_time = 0.0;
 uniform float intensity : hint_range(0.0, 2.0) = 0.85;
 uniform float bpm_speed : hint_range(0.5, 6.0) = 2.2;
 uniform vec2 grid_cells = vec2(8.0, 5.0);
 
-vec3 palette(float t) {
-	vec3 a = vec3(0.5, 0.5, 0.5);
-	vec3 b = vec3(0.5, 0.5, 0.5);
-	vec3 c = vec3(1.0, 1.0, 1.0);
-	vec3 d = vec3(0.00, 0.33, 0.67);
-	return a + b * cos(6.28318 * (c * t + d));
+vec3 tile_color(float idx) {
+	float k = mod(idx, 4.0);
+	if (k < 0.5) {
+		return vec3(0.10, 0.86, 1.00); // cyan
+	}
+	if (k < 1.5) {
+		return vec3(1.00, 0.26, 0.68); // magenta
+	}
+	if (k < 2.5) {
+		return vec3(1.00, 0.76, 0.26); // amber
+	}
+	return vec3(0.64, 0.94, 0.22); // lime
 }
 
 void fragment() {
 	vec2 scaled = UV * grid_cells;
-	vec2 cell_id = floor(scaled);
-	vec2 cell_uv = fract(scaled);
+	vec2 id = floor(scaled);
+	vec2 uv = fract(scaled);
+	vec2 c = uv - 0.5;
+	vec2 dc = abs(c);
 
-	// Soft elliptical fade so the dancefloor blends organically into the room.
-	vec2 dist_center = (UV - vec2(0.5)) * 2.0;
-	float radial_fade = 1.0 - smoothstep(0.62, 1.05, length(dist_center));
+	// Chamfered tile outline: crisp bevel + thin glowing rim + inner fill.
+	float edge = 0.5 - max(dc.x, dc.y);
+	float corner = dc.x + dc.y;
+	float inside = smoothstep(0.018, 0.040, edge) * smoothstep(0.97, 0.90, corner);
+	float rim = inside * (1.0 - smoothstep(0.055, 0.085, edge));
+	float inner = inside * smoothstep(0.02, 0.16, edge - 0.03);
+	float diamond = clamp(0.215 - corner * 0.72, 0.0, 1.0);
+	float core = smoothstep(0.0, 0.030, diamond);
+	float core_hot = smoothstep(0.040, 0.0, abs(diamond - 0.035)) * 0.55;
 
-	// Tile inner bezel & glowing rim.
-	vec2 border = min(cell_uv, 1.0 - cell_uv);
-	float tile_mask = smoothstep(0.05, 0.13, min(border.x, border.y));
-	float rim_glow = smoothstep(0.03, 0.09, min(border.x, border.y)) * (1.0 - smoothstep(0.10, 0.22, min(border.x, border.y)));
-	float inner_glow = 1.0 - smoothstep(0.0, 0.72, length(cell_uv - vec2(0.5)));
+	// Beat + travelling wave selects the tile hue in clean 4-colour steps.
+	float beat_phase = anim_time * bpm_speed * 3.14159;
+	float beat = 0.62 + 0.38 * pow(0.5 + 0.5 * sin(beat_phase), 2.0);
+	float step_wave = floor(fract(anim_time * 0.19) * 4.0);
+	float ring_idx = mod(id.x + id.y * 2.0 + step_wave, 4.0);
+	float local_phase = fract(anim_time * 0.42 + (id.x * 0.17 + id.y * 0.31));
+	float flicker = 0.84 + 0.16 * sin(anim_time * 2.4 + id.x * 1.7 + id.y * 2.3);
 
-	// Deterministic per-tile phase + wave sweep + beat pulse.
-	float beat = 0.58 + 0.42 * pow(0.5 + 0.5 * sin(anim_time * bpm_speed * 3.14159), 2.0);
-	float wave = sin(cell_id.x * 0.7 + anim_time * 1.4) + cos(cell_id.y * 0.85 - anim_time * 1.1);
-	float checker = mod(cell_id.x + cell_id.y, 2.0);
-	float hue = fract(wave * 0.14 + anim_time * 0.09 + checker * 0.22);
+	vec3 base = tile_color(ring_idx);
+	vec3 accent = tile_color(ring_idx + 1.0);
 
-	vec3 led_color = mix(vec3(0.12, 0.88, 0.98), vec3(0.98, 0.28, 0.68), palette(hue).r);
-	led_color = mix(led_color, palette(hue + 0.35), 0.55);
+	// Tile body: very dim tinted glass so the floor stays visible underneath.
+	vec3 col = base * (inner * 0.15 + rim * 0.72);
+	col += accent * core * 0.62;
+	col += vec3(1.0, 0.96, 0.92) * core_hot * (0.8 + 0.2 * beat);
+	// Small hot pinprick at the tile centre.
+	float pin = exp(-dot(c, c) * 180.0);
+	col += mix(base, vec3(1.0), 0.55) * pin * 0.85;
 
-	float flicker = 0.62 + 0.38 * sin(anim_time * 3.5 + dot(cell_id, vec2(12.9898, 78.233)));
-	float brightness = (tile_mask * (0.28 + 0.62 * inner_glow) + rim_glow * 0.55) * beat * flicker * radial_fade * intensity;
+	// Subtle outer-frame bevel along the dancefloor perimeter.
+	vec2 cell_edge = min(scaled, grid_cells - scaled);
+	float frame = smoothstep(0.0, 0.06, min(cell_edge.x, cell_edge.y));
+	col *= frame;
 
-	COLOR = vec4(led_color * brightness, brightness);
+	float pulse = beat * flicker;
+	float alpha = clamp((inside * 0.20 + rim * 0.85 + core * 0.55 + pin * 0.8) * frame, 0.0, 1.0);
+	COLOR = vec4(col * intensity * pulse, alpha * pulse);
 }

@@ -332,3 +332,76 @@ Following the neon-tube research in 3.5/3.6:
 - The vignette shader now quantizes its falloff through a Bayer 4x4 dither and
   adds a very light CRT scanline that affects bright pixels least.
 - Verified with real captures at 60 FPS.
+
+## 7. Design evolution (Design 2-4)
+
+The original neon-noir wireframe direction (Design 1, `b0a60e5`) was
+iterated through four merged designs on `main`:
+
+- **Design 2** (`e6f27f6`) - emoji guests, docked shop sidebar, warm floor
+  palette. Replaced glowing wireframes with tactile sprites.
+- **Design 3** (`a9beb53` + `1f4adbd`) - old slate floor with three moving
+  additive RGB floor lights.
+- **Design 4** (`a29bc63`) - blurred luminous RGB lights on a seamless glossy
+  floor. Merged into `main` at `3b63dee`.
+
+Design 1 read as flat neon wireframes with almost no surface contrast;
+Design 4 read as very dark and moody, with blurry RGB blobs and low detail.
+
+## 8. Design 5 - HD neon balance (branch `redesign/design5-hd-neon-balance`)
+
+Target contrast balance is roughly **0.5** between Design 1 (0) and Design 4
+(1): crisp, readable and luminous without losing the nightclub mood. Mood
+inspiration is **Reactor 118** (reviewed as reference only; every asset is
+original and procedurally generated in Godot, nothing copied).
+
+### 8.1 Art direction
+
+- **Palette:** cyan, magenta/pink, amber/gold and lime accents on near-black
+  blue-violet surfaces - punchy but limited.
+- **Floor:** darker seamless polished obsidian with drifting mineral cloud,
+  fine wavy veins, sparse mica flecks; keeps the venue grounded without
+  becoming flat.
+- **HD textures:** all procedural rasters are generated at 2x resolution
+  (`HD := 2`, tile size 64 px) and rendered at `HD_SCALE := 0.5` with linear
+  filtering, giving crisp detail at the 32 px grid.
+- **Furniture:** original raster art for bar, tables, VIP booth, DJ rig and
+  entrance, combined with emissive glow layers.
+- **Guest FX:** segment-tinted additive aura rings, per-guest backdrops,
+  sparkling accents for wealthy/VIP guests, gold VIP halo, HD drink icons and
+  expanded payment bursts/rings.
+
+### 8.2 Modules
+
+- `scripts/ui/visuals/ClubPaint.gd` - shared raster helpers (noise, radial
+  fills, normal-map generation, tileable noise).
+- `scripts/ui/visuals/ClubTileArt.gd` - HD floor/wall tileset atlas (obsidian,
+  VIP carpet, dancefloor base, entrance mat, fluted velvet walls/pillars).
+- `scripts/ui/visuals/ClubFurnitureArt.gd` - HD diff/spec/height/glow texture
+  pairs for bar, tables, VIP booth, DJ stage, entrance runner/stanchions.
+- `scripts/ui/visuals/ClubFxArt.gd` - HD FX textures: guest aura/backdrop,
+  VIP halo, sparkles, payment rings, bokeh, cocktail icons, disco ball.
+- `scripts/ui/visuals/ClubArtLibrary.gd` - cached facade delegating to the
+  generators above and keeping fallbacks for guest/staff/emotion textures.
+- `assets/shaders/reactor_orb.gdshader` - additive hot-core orb with dashed
+  concentric rings, tilted orbit and travelling sparks.
+- `assets/shaders/reactor_rings.gdshader` - additive tilted orbital ellipses,
+  beads and pulse ripples in the four-colour palette.
+- `assets/shaders/disco_floor.gdshader` - crisp chamfered cyan/magenta/amber/
+  lime LED tiles, hot diamonds and beat pulse.
+- `scripts/ui/visuals/VenueWorld2D.gd` - HD tileset scaling, additive glow
+  layers, PointLight2D energy tuning, dancefloor rig, particles and per-guest
+  FX wiring.
+- `assets/shaders/club_postprocess.gdshader` - retuned bloom
+  (`threshold 0.60`, `strength 0.36`, `spread 2.1`), vignette 0.20,
+  chromatic aberration 0.18, scanlines 0.012.
+
+### 8.3 Verification
+
+- `tests/game_smoke.gd` - GAME SMOKE PASSED.
+- `tests/run_game_tests.gd` - ALL GAME TESTS PASSED (239 checks).
+- `tests/run_tests.gd` - ALL TESTS PASSED (1278 checks).
+- `tests/capture_screens.gd` - menu, bar placement, running, full club,
+  DJ shop and developer screens captured at 1680x960 and reviewed against the
+  Reactor 118 mood reference; full venue renders at ~60 FPS on GL
+  compatibility.
