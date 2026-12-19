@@ -52,10 +52,3 @@ static func pick_weighted_index(weights: Array[float], rng: RandomNumberGenerato
 		if roll <= cursor:
 			return i
 	return weights.size() - 1
-
-
-static func pick_weighted(items: Array, weights: Array[float], rng: RandomNumberGenerator) -> Variant:
-	var index := pick_weighted_index(weights, rng)
-	if index < 0 or index >= items.size():
-		return null
-	return items[index]

@@ -171,7 +171,7 @@ static func _build_parameters() -> Array[Dictionary]:
 		"float", 50.0, 0.0, 100.0, 1.0, "%", "instant"))
 	params.append(_p("shared_table_chance_pct", "seating", "Shared table chance", "Chance that a group is willing to share a partially occupied table. Recommended tuning range: 40-70%.",
 		"float", 55.0, 0.0, 100.0, 1.0, "%", "instant"))
-	params.append(_p("bar_standing_capacity", "seating", "Bar standing capacity", "How many guests can stand and order directly at the bar.",
+	params.append(_p("bar_standing_capacity", "seating", "Bar standing capacity", "How many guests can stand at the bar.",
 		"int", 10, 1, 30, 1, "persons", "instant"))
 	params.append(_p("table_capacity", "seating", "Ordinary table capacity", "Seats per ordinary table placed in the editor.",
 		"int", 4, 2, 8, 1, "persons", "instant"))
@@ -237,8 +237,6 @@ static func _build_parameters() -> Array[Dictionary]:
 		"float", 1.0, 0.25, 3.0, 0.05, "x", "instant"))
 	params.append(_p("guest_speed_px", "navigation", "Guest walking speed", "Base guest movement speed in pixels per simulated second.",
 		"float", 60.0, 10.0, 200.0, 5.0, "px/s", "instant"))
-	params.append(_p("path_recalc_interval_sec", "navigation", "Path recalculation interval", "Minimum interval between path recalculations for a blocked entity.",
-		"float", 1.0, 0.1, 5.0, 0.1, "s", "instant"))
 	params.append(_p("obstacle_clearance_cells", "navigation", "Obstacle clearance", "Extra blocked cells around venue objects. Access points stay walkable.",
 		"int", 1, 0, 3, 1, "cells", "instant"))
 	params.append(_p("entry_walk_cells", "navigation", "Entry walk distance", "Cells a newly arrived group walks inside before looking for a seat.",

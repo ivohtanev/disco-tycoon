@@ -1,9 +1,7 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/app/GameModeController.gd" id="1_app"]
 [ext_resource type="PackedScene" path="res://scenes/venue/VenueCanvas.tscn" id="2_canvas"]
-[ext_resource type="Script" path="res://scripts/ui/GameHud.gd" id="3_hud"]
-[ext_resource type="Script" path="res://scripts/ui/ShopPanel.gd" id="4_shop"]
 
 [node name="GameMain" type="Control"]
 layout_mode = 3
@@ -14,32 +12,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_app")
 
-[node name="RootVBox" type="VBoxContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/separation = 6
-
-[node name="Hud" type="PanelContainer" parent="RootVBox"]
-layout_mode = 2
-
-[node name="HudRow" type="HBoxContainer" parent="RootVBox/Hud"]
-layout_mode = 2
-script = ExtResource("3_hud")
-
-[node name="MainSplit" type="HSplitContainer" parent="RootVBox"]
-layout_mode = 2
-size_flags_vertical = 3
-split_offset = 1080
-
-[node name="CanvasStack" type="Control" parent="RootVBox/MainSplit"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="VenueCanvas" parent="RootVBox/MainSplit/CanvasStack" instance=ExtResource("2_canvas")]
+[node name="VenueCanvas" parent="." instance=ExtResource("2_canvas")]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -47,30 +20,11 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="OverlayLabel" type="Label" parent="RootVBox/MainSplit/CanvasStack"]
+[node name="UiRoot" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_colors/font_color = Color(0.133, 0.827, 0.933, 1)
-theme_override_font_sizes/font_size = 22
-text = "CLICK INSIDE THE CLUB TO PLACE YOUR BAR"
-horizontal_alignment = 1
-vertical_alignment = 1
 mouse_filter = 2
-
-[node name="Shop" type="PanelContainer" parent="RootVBox/MainSplit"]
-custom_minimum_size = Vector2(430, 0)
-layout_mode = 2
-script = ExtResource("4_shop")
-
-[node name="HintBar" type="PanelContainer" parent="RootVBox"]
-layout_mode = 2
-
-[node name="HintLabel" type="Label" parent="RootVBox/HintBar"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.545, 0.576, 0.655, 1)
-theme_override_font_sizes/font_size = 12
-text = "Place the bar to open the club."

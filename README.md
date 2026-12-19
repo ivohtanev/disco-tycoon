@@ -75,7 +75,7 @@ export/import as JSON.
 `user://` resolves to the Godot user data directory for this project (on Linux
 usually `~/.local/share/godot/app_userdata/Nightclub Tycoon/`).
 
-The config holds 82 live parameters in 10 categories and five editable guest
+The config holds 81 live parameters in 10 categories and five editable guest
 segments. Saving a profile never modifies the default config file. Loading or
 importing validates and clamps every value; invalid values fall back to schema
 defaults with warnings.

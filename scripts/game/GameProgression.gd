@@ -95,7 +95,7 @@ func is_unlocked(upgrade_id: String) -> bool:
 	match requirement:
 		"":
 			return true
-		"service_unlock", "table":
+		"table":
 			return layout.has_ordinary_table()
 		"vip":
 			return layout.has_vip()

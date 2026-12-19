@@ -18,7 +18,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.027, 0.027, 0.059, 1)
+color = Color(0.02, 0.024, 0.055, 1)
 
 [node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
@@ -28,54 +28,69 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="MenuBox" type="VBoxContainer" parent="Center"]
+[node name="Card" type="PanelContainer" parent="Center"]
 layout_mode = 2
-theme_override_constants/separation = 14
-custom_minimum_size = Vector2(420, 0)
 
-[node name="Title" type="Label" parent="Center/MenuBox"]
+[node name="MenuBox" type="VBoxContainer" parent="Center/Card"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.133, 0.827, 0.933, 1)
+theme_override_constants/separation = 12
+custom_minimum_size = Vector2(400, 0)
+
+[node name="EmojiRow" type="HBoxContainer" parent="Center/Card/MenuBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 14
+custom_minimum_size = Vector2(0, 40)
+
+[node name="Title" type="Label" parent="Center/Card/MenuBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.133, 0.88, 0.96, 1)
+theme_override_colors/font_shadow_color = Color(0.06, 0.45, 0.65, 0.7)
+theme_override_constants/shadow_offset_x = 0
+theme_override_constants/shadow_offset_y = 3
 theme_override_font_sizes/font_size = 52
 text = "NIGHTCLUB"
 horizontal_alignment = 1
 
-[node name="TitleAccent" type="Label" parent="Center/MenuBox"]
+[node name="TitleAccent" type="Label" parent="Center/Card/MenuBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.957, 0.447, 0.714, 1)
+theme_override_colors/font_color = Color(0.96, 0.45, 0.72, 1)
+theme_override_colors/font_shadow_color = Color(0.55, 0.08, 0.35, 0.7)
+theme_override_constants/shadow_offset_x = 0
+theme_override_constants/shadow_offset_y = 3
 theme_override_font_sizes/font_size = 52
 text = "TYCOON"
 horizontal_alignment = 1
 
-[node name="Tagline" type="Label" parent="Center/MenuBox"]
+[node name="Tagline" type="Label" parent="Center/Card/MenuBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.545, 0.576, 0.655, 1)
+theme_override_colors/font_color = Color(0.76, 0.82, 0.94, 1)
 theme_override_font_sizes/font_size = 15
-text = "Build the club. Fill the floor. Chase the night."
+text = "Build the club  •  Read the crowd  •  Upgrade nonstop"
 horizontal_alignment = 1
 
-[node name="Gap" type="Control" parent="Center/MenuBox"]
+[node name="Gap" type="Control" parent="Center/Card/MenuBox"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 18)
+custom_minimum_size = Vector2(0, 10)
 
-[node name="PlayButton" type="Button" parent="Center/MenuBox"]
+[node name="PlayButton" type="Button" parent="Center/Card/MenuBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 21
 text = "PLAY"
 
-[node name="DeveloperButton" type="Button" parent="Center/MenuBox"]
+[node name="DeveloperButton" type="Button" parent="Center/Card/MenuBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
 text = "DEVELOPER MODE"
 
-[node name="QuitButton" type="Button" parent="Center/MenuBox"]
+[node name="QuitButton" type="Button" parent="Center/Card/MenuBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
 text = "QUIT"
 
-[node name="Version" type="Label" parent="Center/MenuBox"]
+[node name="Version" type="Label" parent="Center/Card/MenuBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.361, 0.384, 0.455, 1)
+theme_override_colors/font_color = Color(0.48, 0.54, 0.66, 1)
 theme_override_font_sizes/font_size = 11
-text = "prototype 0.3 - Godot 4.8"
+text = "prototype 0.4 - Godot 4.8"
 horizontal_alignment = 1

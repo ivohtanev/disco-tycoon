@@ -365,7 +365,6 @@ func _apply_assignment(group: GuestGroup, option: Dictionary) -> void:
 	group.path_index = 1 if group.path.size() > 1 else 0
 	group.state = GuestGroup.State.WALKING_TO_SEAT
 	group.seat_target_position = Vector2(group.path[group.path.size() - 1]) + Vector2(0.5, 0.5)
-	group.blocked_path = false
 	_plan_member_routes(group, venue_object)
 	state.add_counter(Metrics.SEAT_DECISIONS)
 	state.add_counter(Metrics.SEATING_TIME_SUM, state.sim_time - group.created_at)

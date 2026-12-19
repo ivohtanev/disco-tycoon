@@ -98,9 +98,3 @@ func _pay_member(group: GuestGroup, member: GuestMember, interval: float) -> voi
 	_tick_count += 1
 	_group_amounts[group.id] = float(_group_amounts.get(group.id, 0.0)) + amount
 	_group_positions[group.id] = member.position
-
-
-func upgrade_cost(level: int) -> float:
-	var base_multiplier := config.get_float("base_upgrade_cost_multiplier")
-	var growth := config.get_float("upgrade_cost_growth")
-	return maxf(0.0, base_multiplier * pow(growth, maxi(0, level)))

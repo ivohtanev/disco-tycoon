@@ -37,9 +37,33 @@ func _initialize() -> void:
 	await _settle()
 	_save("game_running.png")
 
+	app.get_simulation().state.money = 5000.0
+	app.buy_upgrade("table")
+	app.buy_upgrade("table")
+	app.buy_upgrade("vip")
+	app.buy_upgrade("dj")
+	app.buy_upgrade("dj_sound")
+	app.buy_upgrade("dj_equipment")
+	for i in 1200:
+		app.get_simulation().clock.step_once()
+	await _settle()
+	_save("game_full_club.png")
+
 	app.shop._select_category("dj")
+	app._on_shop_pressed()
 	await _settle()
 	_save("game_shop_dj.png")
+	game_instance.queue_free()
+	await process_frame
+
+	var dev_packed: PackedScene = load("res://scenes/developer/DeveloperMain.tscn")
+	var dev := dev_packed.instantiate()
+	root.add_child(dev)
+	await _settle()
+	_save("developer_main.png")
+	dev._on_settings_pressed()
+	await _settle()
+	_save("developer_settings.png")
 
 	quit(0)
 

@@ -6,7 +6,6 @@ extends RefCounted
 ## changes.
 
 var id: String = ""
-var display_name: String = ""
 var color: Color = Color(0.58, 0.64, 0.71)
 var budget_mean: float = 50.0
 var weight_low_pop: float = 10.0
@@ -25,7 +24,6 @@ var special: bool = false
 static func from_dict(data: Dictionary) -> GuestSegment:
 	var segment := GuestSegment.new()
 	segment.id = str(data.get("id", ""))
-	segment.display_name = str(data.get("name", segment.id))
 	segment.color = Color.from_string(str(data.get("color", "#94a3b8")), Color("#94a3b8"))
 	segment.budget_mean = float(data.get("budget_mean", 50.0))
 	segment.weight_low_pop = float(data.get("weight_low_pop", 10.0))
@@ -40,14 +38,3 @@ static func from_dict(data: Dictionary) -> GuestSegment:
 	segment.vip_pref = float(data.get("vip_pref", 0.5))
 	segment.special = bool(data.get("special", false))
 	return segment
-
-
-func get_preference(kind: String) -> float:
-	match kind:
-		"bar":
-			return bar_pref
-		"table":
-			return table_pref
-		"vip":
-			return vip_pref
-	return 0.5

@@ -80,7 +80,7 @@ Order inside one tick (`SimulationController._on_tick`):
 
 ## 3. Configuration and live tuning
 
-`ConfigSchema.gd` defines **82 parameters in 10 categories**:
+`ConfigSchema.gd` defines **81 parameters in 10 categories**:
 
 `simulation`, `popularity`, `segments`, `groups`, `stay`, `seating`, `dj`,
 `economy`, `navigation`, `debug`.
@@ -408,7 +408,6 @@ $GODOT --headless --path . --script res://tests/balance_probe.gd
 - The economy balance is a prototype hypothesis, not a tuned curve.
 - No real audio playback; the DJ system is simulated.
 - Venue-size changes with guests inside are deferred to reset.
-- Layout edits are locked during a run, so dynamic path recalculation is only
-  exercised by blocked retries.
+- Layout edits are locked during a run.
 - Emotion bursts and the revenue popup are presentation-only and not part of
   the deterministic simulation; the emotion engine has its own seeded RNG.

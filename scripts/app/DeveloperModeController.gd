@@ -8,15 +8,26 @@ extends Control
 
 const DEFAULT_STATUS := "New run: one centered bar. Press Start, earn cash at the bar and buy tables, VIP booths or the DJ booth from Upgrades."
 
-@onready var toolbar_row: HBoxContainer = $RootVBox/Toolbar/ToolbarRow
-@onready var editor_row: HBoxContainer = $RootVBox/MainSplit/LeftColumn/EditorBar/EditorRow
-@onready var canvas: VenueCanvas = $RootVBox/MainSplit/LeftColumn/VenueCanvas
-@onready var settings_panel: SettingsPanel = $RootVBox/MainSplit/Settings
-@onready var upgrades_panel: UpgradesPanel = $RootVBox/MainSplit/LeftColumn/BottomTabs/Upgrades
-@onready var stats_panel: StatsPanel = $RootVBox/MainSplit/LeftColumn/BottomTabs/Stats
-@onready var log_panel: LogPanel = $RootVBox/MainSplit/LeftColumn/BottomTabs/Log
-@onready var inspector_panel: InspectorPanel = $RootVBox/MainSplit/LeftColumn/BottomTabs/Inspector
-@onready var status_label: Label = $RootVBox/StatusBar/StatusRow/StatusLabel
+@onready var canvas: VenueCanvas = $RootVBox/GameArea/VenueCanvas
+@onready var ui_root: Control = $RootVBox/GameArea/UiRoot
+@onready var toolbar_row: HBoxContainer = $RootVBox/TopControls/TopRow/ToolbarRow
+@onready var menu_row: HBoxContainer = $RootVBox/TopControls/TopRow/MenuRow
+@onready var status_row: HBoxContainer = $RootVBox/TopStatus/StatusRow
+
+var editor_row: HBoxContainer
+var settings_panel: SettingsPanel
+var upgrades_panel: UpgradesPanel
+var stats_panel: StatsPanel
+var log_panel: LogPanel
+var inspector_panel: InspectorPanel
+var status_label: Label
+
+var settings_modal: ModalPopup
+var upgrades_modal: ModalPopup
+var stats_modal: ModalPopup
+var log_modal: ModalPopup
+var inspector_modal: ModalPopup
+var pause_button: Button
 
 var config: ConfigManager
 var layout: LayoutManager
@@ -50,15 +61,9 @@ func _ready() -> void:
 	simulation.run_state_changed.connect(_on_run_state_changed)
 	simulation.reset_completed.connect(_on_simulation_reset)
 
-	_build_toolbar()
-	_build_editor_bar()
 	canvas.setup(config, layout, simulation)
 	canvas.cell_clicked.connect(_on_cell_clicked)
-	settings_panel.setup(config, self)
-	upgrades_panel.setup(self)
-	stats_panel.setup(self)
-	log_panel.setup(self)
-	inspector_panel.setup(self)
+	_build_ui()
 	config.config_reloaded.connect(_sync_layout_snapshot)
 	_set_status(DEFAULT_STATUS)
 	_refresh_toolbar()
@@ -89,6 +94,115 @@ func get_simulation() -> SimulationController:
 
 func get_selection() -> Dictionary:
 	return selection
+
+
+# --- UI shell --------------------------------------------------------------
+
+func _build_ui() -> void:
+	_build_toolbar()
+	_build_editor_bar()
+	_build_status_bar()
+	_build_menu_buttons()
+	_build_status_label()
+	_build_modals()
+
+
+func _build_status_bar() -> void:
+	var time_pill := StatusPill.new("clock", NeonTheme.MUTED, 14)
+	time_label = time_pill.value_label
+	status_row.add_child(time_pill)
+	var money_pill := StatusPill.new("cash", NeonTheme.GOLD, 15)
+	money_label = money_pill.value_label
+	status_row.add_child(money_pill)
+	var fame_pill := StatusPill.new("fame", NeonTheme.MAGENTA, 14)
+	popularity_label = fame_pill.value_label
+	status_row.add_child(fame_pill)
+	var guests_pill := StatusPill.new("guests", NeonTheme.TEXT, 14)
+	guests_label = guests_pill.value_label
+	status_row.add_child(guests_pill)
+	var fps_pill := StatusPill.new("fps", NeonTheme.MUTED, 12)
+	fps_label = fps_pill.value_label
+	status_row.add_child(fps_pill)
+
+
+func _build_menu_buttons() -> void:
+	menu_row.add_child(UiIcons.make_button("shop", "Upgrades", _on_upgrades_pressed,
+		20, NeonTheme.CYAN))
+	menu_row.add_child(UiIcons.make_button("settings", "Simulation parameters", _on_settings_pressed,
+		20, NeonTheme.MAGENTA))
+	menu_row.add_child(UiIcons.make_button("stats", "Live statistics", _on_stats_pressed,
+		20, NeonTheme.LIME))
+	menu_row.add_child(UiIcons.make_button("log", "Decision log", _on_log_pressed,
+		20, NeonTheme.TEXT))
+	menu_row.add_child(UiIcons.make_button("inspector", "Inspector", _on_inspector_pressed,
+		20, NeonTheme.TEXT))
+	menu_row.add_child(UiIcons.make_button("menu", "Main menu", _on_main_menu,
+		20, NeonTheme.MUTED))
+
+
+func _build_status_label() -> void:
+	status_label = Label.new()
+	status_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	status_label.offset_top = -30
+	status_label.offset_bottom = -6
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.add_theme_font_size_override("font_size", 12)
+	status_label.add_theme_color_override("font_color", NeonTheme.MUTED)
+	status_label.text = DEFAULT_STATUS
+	ui_root.add_child(status_label)
+
+
+func _build_modals() -> void:
+	settings_panel = SettingsPanel.new()
+	settings_modal = _make_modal("SIMULATION PARAMETERS", "settings", settings_panel)
+	settings_panel.setup(config, self)
+
+	upgrades_panel = UpgradesPanel.new()
+	upgrades_modal = _make_modal("UPGRADES", "shop", upgrades_panel)
+	upgrades_panel.setup(self)
+
+	stats_panel = StatsPanel.new()
+	stats_modal = _make_modal("LIVE STATISTICS", "stats", stats_panel)
+	stats_panel.setup(self)
+
+	log_panel = LogPanel.new()
+	log_modal = _make_modal("DECISION LOG", "log", log_panel)
+	log_panel.setup(self)
+
+	inspector_panel = InspectorPanel.new()
+	inspector_modal = _make_modal("INSPECTOR", "inspector", inspector_panel)
+	inspector_panel.setup(self)
+
+
+func _make_modal(title: String, icon_id: String, content: Control) -> ModalPopup:
+	var modal := ModalPopup.new()
+	ui_root.add_child(modal)
+	modal.configure(title, icon_id, content)
+	return modal
+
+
+func _on_settings_pressed() -> void:
+	settings_modal.open(0.9)
+
+
+func _on_upgrades_pressed() -> void:
+	upgrades_panel.refresh()
+	upgrades_modal.open(0.78)
+
+
+func _on_stats_pressed() -> void:
+	stats_panel.refill()
+	stats_modal.open(0.82)
+
+
+func _on_log_pressed() -> void:
+	log_panel._refresh_log()
+	log_modal.open(0.82)
+
+
+func _on_inspector_pressed() -> void:
+	inspector_panel.refill()
+	inspector_modal.open(0.82)
 
 
 # --- Toolbar ----------------------------------------------------------------
@@ -133,21 +247,6 @@ func _build_toolbar() -> void:
 	run_label = _make_label("PAUSED")
 	run_label.custom_minimum_size = Vector2(64, 0)
 	toolbar_row.add_child(run_label)
-	time_label = _make_label("00:00")
-	time_label.custom_minimum_size = Vector2(58, 0)
-	toolbar_row.add_child(time_label)
-	money_label = _make_label("$0.00")
-	money_label.custom_minimum_size = Vector2(90, 0)
-	toolbar_row.add_child(money_label)
-	popularity_label = _make_label("Pop 0.00")
-	popularity_label.custom_minimum_size = Vector2(92, 0)
-	toolbar_row.add_child(popularity_label)
-	guests_label = _make_label("0 grp / 0 ppl")
-	guests_label.custom_minimum_size = Vector2(104, 0)
-	toolbar_row.add_child(guests_label)
-	fps_label = _make_label("0 FPS")
-	fps_label.custom_minimum_size = Vector2(64, 0)
-	toolbar_row.add_child(fps_label)
 
 
 func _make_button(text: String, tooltip: String, callback: Callable) -> Button:
@@ -179,7 +278,7 @@ func _refresh_toolbar() -> void:
 	run_label.modulate = Color(0.55, 1.0, 0.65) if running else Color(1.0, 0.8, 0.45)
 	time_label.text = SimulationClock.format_clock(simulation.state.sim_time)
 	money_label.text = "$%.2f" % simulation.state.money
-	popularity_label.text = "Pop %.2f" % simulation.state.popularity
+	popularity_label.text = "FAME %.2f" % simulation.state.popularity
 	guests_label.text = "%d grp / %d ppl" % [
 		simulation.state.active_groups().size(), simulation.state.active_persons()]
 	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -249,6 +348,11 @@ func _on_new_seed() -> void:
 # --- Layout editor toolbar ---------------------------------------------------
 
 func _build_editor_bar() -> void:
+	var panel := PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	ui_root.add_child(panel)
+	editor_row = HBoxContainer.new()
+	panel.add_child(editor_row)
 	editor_row.add_theme_constant_override("separation", 3)
 	editor_row.add_child(_make_label("Layout:"))
 	editor_row.add_child(_make_tool_button("Select", "select"))

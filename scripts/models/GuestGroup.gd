@@ -46,7 +46,6 @@ var seat_access_point: Vector2i = Vector2i(-1, -1)
 var bar_slot_indices: Array[int] = []
 var table_slot_indices: Array[int] = []
 var members: Array[GuestMember] = []
-var slot_index: int = -1
 var seat_target_position: Vector2 = Vector2.ZERO
 var created_at: float = 0.0
 var seated_at: float = -1.0
@@ -55,7 +54,6 @@ var total_wait_time: float = 0.0
 var next_patience_check: float = 0.0
 var happy_departure: bool = true
 var special: bool = false
-var last_decision: Dictionary = {}
 var is_shared_table: bool = false
 var paid_total: float = 0.0
 
@@ -64,8 +62,6 @@ var position: Vector2 = Vector2.ZERO
 var prev_position: Vector2 = Vector2.ZERO
 var path: Array[Vector2i] = []
 var path_index: int = 0
-var speed_cells_per_sec: float = 1.8
-var blocked_path: bool = false
 
 
 func state_name() -> String:
@@ -120,19 +116,8 @@ func all_members_arrived() -> bool:
 	return true
 
 
-func member_positions() -> Array[Vector2]:
-	var result: Array[Vector2] = []
-	for member in members:
-		result.append(member.position)
-	return result
-
-
 func is_inside() -> bool:
 	return state != State.DEPARTED and state != State.REFUSED
-
-
-func is_waiting() -> bool:
-	return state == State.WAITING_FOR_SEAT
 
 
 func is_seated() -> bool:

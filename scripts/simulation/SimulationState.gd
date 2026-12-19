@@ -50,10 +50,6 @@ func add_counter(key: String, amount: float = 1.0) -> void:
 	counters[key] = counter(key) + amount
 
 
-func set_counter(key: String, value: float) -> void:
-	counters[key] = value
-
-
 func active_groups() -> Array[GuestGroup]:
 	var result: Array[GuestGroup] = []
 	for group in groups.values():

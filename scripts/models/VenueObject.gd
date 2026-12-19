@@ -43,10 +43,6 @@ func is_table() -> bool:
 	return type == Type.TABLE or type == Type.VIP
 
 
-func is_seating() -> bool:
-	return type == Type.BAR or is_table()
-
-
 func free_capacity() -> int:
 	if type == Type.DJ:
 		return 0
@@ -67,10 +63,6 @@ func cells() -> Array[Vector2i]:
 
 func center_cells() -> Vector2:
 	return Vector2(cell) + Vector2(footprint) * 0.5
-
-
-func can_fit(persons: int) -> bool:
-	return type != Type.DJ and free_capacity() >= persons
 
 
 func add_group(group_id: int, persons: int) -> void:

@@ -28,13 +28,6 @@ func has_route() -> bool:
 	return not path.is_empty() or seat_slot >= 0
 
 
-func reset_route() -> void:
-	path.clear()
-	path_index = 0
-	arrived = false
-	start_delay = 0.0
-
-
 static func hash01(a: int, b: int) -> float:
 	# Deterministic per-member variation without touching the simulation RNG.
 	return float(hash(Vector2i(a, b)) & 0x7fffffff) / 2147483647.0
