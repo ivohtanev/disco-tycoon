@@ -146,15 +146,29 @@
 
 ### Milestone 13 — Upgradable disco lights — DONE
 - Replaced the reactor atom orbs with a reusable `DiscoLight` node and
-  `DiscoLightRig`: 1..5 lights roam the entire venue frame, project soft
-  blurred true RGB spotlights (red/green/blue, square/circle/triangle), and
-  loop between 5 s normal and 1.5 s fast effects (3x speed, faster
-  shape/color changes; each fast shape change also turns the light).
+  `DiscoLightRig`: 1..5 lights roam the entire venue frame and project soft
+  blurred true RGB spotlights (red/green/blue, square/circle/triangle). The
+  original 5 s normal / 1.5 s fast loop was superseded by Milestone 14.
 - Added the Lights shop category and 5-level Disco Lights upgrade
   (`disco_lights_level` config parameter; 82 parameters total).
-- Tests: developer 1283, game 274 (14 groups), animation 352, UI/game smoke
+- Tests: developer 1283, game 274 (14 groups), animation 482, UI/game smoke
   pass. This file already exceeds the 100-line guideline from earlier
   milestones; flagged for manual review.
+
+### Milestone 14 — Three-mode disco light show — DONE
+- Added `DiscoLightTuning.gd` as the central tuning table for schedule,
+  movement, colors, chases, pulses and palettes.
+- `DiscoLight` now blends Flow/Groove/Peak motion through dual motion lanes,
+  keeps separate color/shape/brightness timers, and stays inside bounds without
+  teleporting or per-frame node allocation.
+- `DiscoLightRig` runs the randomized Flow -> Groove -> Flow -> Peak -> Flow
+  cycle with 1-1.5 s transitions, coordinated Groove group chases, Peak
+  single-light chase, brightness pulses, white accents and arbitrary light
+  counts.
+- Animation tests expanded to 482 checks covering schedule ranges, holds,
+  chases, transitions, 1/2/3/5/7/12 lights, bounds and delta-time independence.
+- Still exceeds the 100-line guideline; historical milestones preserved for
+  manual review.
 
 ## Tests
 
@@ -174,7 +188,7 @@ ALL GAME TESTS PASSED  (274 checks)
 
 ```text
 godot --headless --path . --script res://tests/animation_tests.gd
-ALL ANIMATION TESTS PASSED  (352 checks)
+ALL ANIMATION TESTS PASSED  (482 checks)
 ```
 
 ```text

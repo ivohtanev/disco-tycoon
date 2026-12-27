@@ -102,10 +102,24 @@ grow per level with the catalog growth factor.
 
 Lights drift across the whole venue frame as soft, dimmed true-RGB spotlight
 projections (red, green or blue) and switch between square, circle and
-triangle shapes. The effect loops between 5 seconds of normal motion (shape
-every 1 s, color every 1.5 s) and 1.5 seconds of fast motion (3x speed, shape
-every 0.2 s, color every 0.4 s); in fast mode every shape change also turns
-the light's movement direction.
+triangle shapes. The show follows an automatic five-step cycle with randomized
+durations: Flow (18-24 s) -> Groove (10-14 s) -> Flow (8-12 s) -> Peak (5-7 s)
+-> Flow (15-22 s), then repeats. Mode changes blend smoothly over 1-1.5 s
+without teleporting, and each light keeps its own phase offset.
+
+- **Flow:** slow circular/elliptical paths, gentle horizontal or diagonal
+  sweeps and occasional short stationary holds while colors keep crossfading.
+  Colors change every 2-3 s and movement cycles last 5-7 s.
+- **Groove:** 2-3 s movement cycles combining orbits, fast sweeps and brief
+  holds; the movement pattern changes every 5-7 s. With two or more lights the
+  rig splits them into two alternating groups that chase colors every
+  0.3-0.5 s with 0.6-1.0 s crossfades.
+- **Peak:** fast circular and diagonal paths alternating with short stops every
+  1.5-2.5 s, a sharper single-light color chase every 0.2-0.35 s, a more
+  saturated RGB palette, short brightness pulses and occasional white accents.
+
+All timings, speeds, palettes and intensities are centralized in
+`scripts/ui/visuals/DiscoLightTuning.gd`.
 
 ### Promo
 
@@ -179,7 +193,7 @@ godot --headless --path . --script res://tests/run_tests.gd
 # Game progression suite (14 groups, 274 checks)
 godot --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation and lighting suite (352 checks)
+# Animation and lighting suite (482 checks)
 godot --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test
