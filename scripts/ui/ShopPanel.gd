@@ -16,6 +16,7 @@ const CATEGORY_ICONS := {
 	"tables": "tables",
 	"vip": "vip",
 	"dj": "dj",
+	"lights": "lights",
 	"promo": "promo",
 }
 
@@ -89,9 +90,9 @@ func _ready() -> void:
 	goal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	goal_panel.add_child(goal_label)
 
-	# Quick category filter grid (4 columns x 2 rows)
+	# Quick category filter grid (3 columns x 3 rows)
 	filter_grid = GridContainer.new()
-	filter_grid.columns = 4
+	filter_grid.columns = 3
 	filter_grid.add_theme_constant_override("h_separation", 4)
 	filter_grid.add_theme_constant_override("v_separation", 4)
 	add_child(filter_grid)

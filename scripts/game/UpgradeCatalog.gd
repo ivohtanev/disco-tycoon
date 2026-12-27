@@ -5,7 +5,7 @@ extends RefCounted
 ## categories, upgrades, prices and unlock requirements. GameProgression
 ## applies the actual effects to the simulation configuration.
 
-const CATEGORY_ORDER: Array[String] = ["bar", "menu", "service", "tables", "vip", "dj", "promo"]
+const CATEGORY_ORDER: Array[String] = ["bar", "menu", "service", "tables", "vip", "dj", "lights", "promo"]
 
 const CATEGORIES := {
 	"bar": {
@@ -31,6 +31,10 @@ const CATEGORIES := {
 	"dj": {
 		"name": "DJ",
 		"hint": "Music lifts the whole club: more visits, longer stays, happier guests.",
+	},
+	"lights": {
+		"name": "Lights",
+		"hint": "Roaming disco lights that cycle colors and shapes across the whole floor.",
 	},
 	"promo": {
 		"name": "Promo",
@@ -236,6 +240,19 @@ const UPGRADES := {
 		"cost_growth": 1.8,
 		"requires": "dj",
 		"requires_text": "Buy the DJ booth first.",
+	},
+
+	# --- Lights --------------------------------------------------------------
+	"disco_lights": {
+		"category": "lights",
+		"name": "Disco Lights",
+		"description": "Installs another roaming light that cycles red, green and blue across the club.",
+		"effect_text": "+1 disco light",
+		"max_level": 5,
+		"base_cost": 150.0,
+		"cost_growth": 1.8,
+		"requires": "",
+		"requires_text": "",
 	},
 
 	# --- Promo ---------------------------------------------------------------

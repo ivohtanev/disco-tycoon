@@ -74,6 +74,19 @@ func _initialize() -> void:
 	_check(bool(sound_result.get("ok", false)), "a DJ upgrade can be bought")
 	_check(app.config.get_int("sound_system_level") == 1, "the sound upgrade reaches the config")
 
+	# Disco lights upgrade spawns the requested number of roaming lights.
+	var lights_result := app.buy_upgrade("disco_lights")
+	_check(bool(lights_result.get("ok", false)), "a disco lights upgrade can be bought")
+	_check(app.config.get_int("disco_lights_level") == 1, "the lights upgrade reaches the config")
+	await process_frame
+	await process_frame
+	_check(app.canvas.get_disco_light_count() == 1, "one disco light is spawned in the venue")
+	simulation.state.money = 5000.0
+	app.buy_upgrade("disco_lights")
+	await process_frame
+	await process_frame
+	_check(app.canvas.get_disco_light_count() == 2, "a second disco light is spawned in the venue")
+
 	# The shop panel refreshes without errors.
 	app.shop.refresh()
 	app.hud.refresh()

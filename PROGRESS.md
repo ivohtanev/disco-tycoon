@@ -3,7 +3,7 @@
 **Project:** Nightclub Tycoon  
 **Engine:** Godot 4.8 stable (`Godot_v4.8-stable_linux.x86_64`)  
 **Status:** Developer Mode sandbox and playable prototype; payment-only economy (no waitresses/orders); every suite passing.  
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-27
 
 ## Milestones
 
@@ -144,6 +144,32 @@
 - New game test suite (13 groups, 279 checks), game smoke test and balance
   probe; all existing Developer Mode tests still pass.
 
+### Milestone 13 — Upgradable disco lights — DONE
+- Replaced the reactor atom orbs with a reusable `DiscoLight` node and
+  `DiscoLightRig`: 1..5 lights roam the entire venue frame and project soft
+  blurred true RGB spotlights (red/green/blue, square/circle/triangle). The
+  original 5 s normal / 1.5 s fast loop was superseded by Milestone 14.
+- Added the Lights shop category and 5-level Disco Lights upgrade
+  (`disco_lights_level` config parameter; 82 parameters total).
+- Tests: developer 1283, game 274 (14 groups), animation 482, UI/game smoke
+  pass. This file already exceeds the 100-line guideline from earlier
+  milestones; flagged for manual review.
+
+### Milestone 14 — Three-mode disco light show — DONE
+- Added `DiscoLightTuning.gd` as the central tuning table for schedule,
+  movement, colors, chases, pulses and palettes.
+- `DiscoLight` now blends Flow/Groove/Peak motion through dual motion lanes,
+  keeps separate color/shape/brightness timers, and stays inside bounds without
+  teleporting or per-frame node allocation.
+- `DiscoLightRig` runs the randomized Flow -> Groove -> Flow -> Peak -> Flow
+  cycle with 1-1.5 s transitions, coordinated Groove group chases, Peak
+  single-light chase, brightness pulses, white accents and arbitrary light
+  counts.
+- Animation tests expanded to 482 checks covering schedule ranges, holds,
+  chases, transitions, 1/2/3/5/7/12 lights, bounds and delta-time independence.
+- Still exceeds the 100-line guideline; historical milestones preserved for
+  manual review.
+
 ## Tests
 
 Environment: Godot 4.8 stable, headless.
@@ -151,13 +177,18 @@ Environment: Godot 4.8 stable, headless.
 ```text
 godot --headless --path . --script res://tests/run_tests.gd
 Running 25 test groups.
-ALL TESTS PASSED  (1504 checks)
+ALL TESTS PASSED  (1283 checks)
 ```
 
 ```text
 godot --headless --path . --script res://tests/run_game_tests.gd
-Running 13 game test groups.
-ALL GAME TESTS PASSED  (279 checks)
+Running 14 game test groups.
+ALL GAME TESTS PASSED  (274 checks)
+```
+
+```text
+godot --headless --path . --script res://tests/animation_tests.gd
+ALL ANIMATION TESTS PASSED  (482 checks)
 ```
 
 ```text

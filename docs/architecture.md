@@ -80,7 +80,7 @@ Order inside one tick (`SimulationController._on_tick`):
 
 ## 3. Configuration and live tuning
 
-`ConfigSchema.gd` defines **81 parameters in 10 categories**:
+`ConfigSchema.gd` defines **82 parameters in 10 categories**:
 
 `simulation`, `popularity`, `segments`, `groups`, `stay`, `seating`, `dj`,
 `economy`, `navigation`, `debug`.
@@ -343,6 +343,18 @@ component.
   - `EmotionCatalog` and `EmotionEngine` schedule ambient poses and icon-swap
     emotion bursts for seated groups using their own seeded RNG; they never
     mutate simulation state.
+- Disco lighting lives in `scripts/ui/visuals/`:
+  - `DiscoLightTuning` is the single tuning table: mode schedule and duration
+    ranges, transition window, movement/color/chase cadences, palettes and
+    brightness pulse constants.
+  - `DiscoLight` updates movement, color/shape and brightness independently.
+    It keeps two `MotionLane` states to crossfade mode changes, clamps motion
+    inside venue bounds and steers velocity so patterns change without
+    teleporting.
+  - `DiscoLightRig` reuses a pool of light nodes for any light count, runs the
+    randomized five-step Flow/Groove/Peak cycle, broadcasts coordinated
+    Groove/Peak motion patterns with parity phase offsets and drives the
+    color chases, short brightness pulses and occasional white accents.
 
 ## 12. Telemetry, inspector and logging
 
@@ -386,8 +398,8 @@ Headless `SceneTree` runners with custom assertions:
 | Suite | File | Current result |
 | --- | --- | --- |
 | Developer Mode acceptance | `tests/run_tests.gd` | 21 groups, 1283 checks |
-| Game progression | `tests/run_game_tests.gd` | 13 groups, 239 checks |
-| Animation / geometry | `tests/animation_tests.gd` | 293 checks |
+| Game progression | `tests/run_game_tests.gd` | 14 groups, 274 checks |
+| Animation / geometry / lights | `tests/animation_tests.gd` | 482 checks |
 | UI smoke | `tests/ui_smoke.gd` | scene, toolbar, editor, profiles |
 | Game smoke | `tests/game_smoke.gd` | scene, bar placement, payments, shop |
 | Balance probe | `tests/balance_probe.gd` | one-hour progression curve |

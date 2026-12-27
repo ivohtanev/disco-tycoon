@@ -46,6 +46,7 @@ func _apply_base_values() -> void:
 	config.set_value("menu_level", 0)
 	config.set_value("table_capacity", 3)
 	config.set_value("vip_capacity", 6)
+	config.set_value("disco_lights_level", 0)
 	config.set_value("sound_system_level", 0)
 	config.set_value("dj_equipment_level", 0)
 	config.set_value("dj_experience_level", 0)
@@ -282,5 +283,7 @@ func _apply_effect(upgrade_id: String, level: int) -> void:
 			config.set_value("max_active_persons", 30 + level * 10)
 		"promo_hype":
 			config.set_value("special_guest_chance_pct", 1.0 + float(level))
+		"disco_lights":
+			config.set_value("disco_lights_level", clampi(level, 0, 5))
 		_:
 			pass

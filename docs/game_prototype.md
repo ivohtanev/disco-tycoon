@@ -94,6 +94,33 @@ grow per level with the catalog growth factor.
 | Soundtrack Library | +1 soundtrack | 6 | $250 |
 | Track Rotation | -1.5 min rotation | 5 | $200 |
 
+### Lights
+
+| Upgrade | Effect per level | Max | Base cost |
+|---|---|---:|---:|
+| Disco Lights | +1 roaming disco light | 5 | $150 |
+
+Lights drift across the whole venue frame as soft, dimmed true-RGB spotlight
+projections (red, green or blue) and switch between square, circle and
+triangle shapes. The show follows an automatic five-step cycle with randomized
+durations: Flow (18-24 s) -> Groove (10-14 s) -> Flow (8-12 s) -> Peak (5-7 s)
+-> Flow (15-22 s), then repeats. Mode changes blend smoothly over 1-1.5 s
+without teleporting, and each light keeps its own phase offset.
+
+- **Flow:** slow circular/elliptical paths, gentle horizontal or diagonal
+  sweeps and occasional short stationary holds while colors keep crossfading.
+  Colors change every 2-3 s and movement cycles last 5-7 s.
+- **Groove:** 2-3 s movement cycles combining orbits, fast sweeps and brief
+  holds; the movement pattern changes every 5-7 s. With two or more lights the
+  rig splits them into two alternating groups that chase colors every
+  0.3-0.5 s with 0.6-1.0 s crossfades.
+- **Peak:** fast circular and diagonal paths alternating with short stops every
+  1.5-2.5 s, a sharper single-light color chase every 0.2-0.35 s, a more
+  saturated RGB palette, short brightness pulses and occasional white accents.
+
+All timings, speeds, palettes and intensities are centralized in
+`scripts/ui/visuals/DiscoLightTuning.gd`.
+
 ### Promo
 
 | Upgrade | Effect per level | Max | Base cost |
@@ -163,10 +190,10 @@ compounds. Cash stays low because the probe spends it immediately.
 # Developer Mode acceptance suite (21 groups, 1283 checks)
 godot --headless --path . --script res://tests/run_tests.gd
 
-# Game progression suite (13 groups, 239 checks)
+# Game progression suite (14 groups, 274 checks)
 godot --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation and seating geometry suite (293 checks)
+# Animation and lighting suite (482 checks)
 godot --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test

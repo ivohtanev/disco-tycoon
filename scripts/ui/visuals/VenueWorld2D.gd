@@ -8,6 +8,7 @@ extends Node2D
 
 const DISCO_FLOOR_SHADER: Shader = preload("res://assets/shaders/disco_floor.gdshader")
 const ClubArtLibrary = preload("res://scripts/ui/visuals/ClubArtLibrary.gd")
+const HD_SCALE := 0.5
 
 var config: ConfigManager
 var layout: LayoutManager
@@ -50,12 +51,20 @@ var _guest_icons: Dictionary[String, Texture2D] = {}
 var _emotion_icons: Dictionary[String, Texture2D] = {}
 var _staff_icons: Dictionary[String, Texture2D] = {}
 var _furniture_nodes: Dictionary = {} # object_id -> Dictionary
-var _rgb_floor_lights: Array[Dictionary] = []
+var _disco_lights: DiscoLightRig
 var _disco_ball_sprite: Sprite2D
+var _disco_ball_halo: Sprite2D
 var _haze_particles: GPUParticles2D
+var _motes_particles: GPUParticles2D
 var _disco_particles: GPUParticles2D
 var _payment_burst_pool: Array[GPUParticles2D] = []
+var _payment_ring_pool: Array[Dictionary] = []
 var _burst_cursor: int = 0
+var _ring_cursor: int = 0
+
+const SEGMENT_AURA_ALPHA := {
+	"poor": 0.36, "low": 0.52, "medium": 0.62, "wealthy": 0.74, "vip_special": 0.86,
+}
 
 var _layout_signature: String = ""
 var _last_cell_px: int = 0
@@ -63,7 +72,6 @@ var _last_grid_size: Vector2i = Vector2i.ZERO
 var _anim_time: float = 0.0
 var _unshaded_mat: CanvasItemMaterial
 var _add_unshaded_mat: CanvasItemMaterial
-var _drink_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -80,17 +88,19 @@ func _ready() -> void:
 	add_child(camera)
 
 	ambient_modulate = CanvasModulate.new()
-	ambient_modulate.color = Color(0.70, 0.68, 0.88, 1.0)
+	ambient_modulate.color = Color(0.78, 0.80, 0.96, 1.0)
 	add_child(ambient_modulate)
 
 	floor_layer = TileMapLayer.new()
 	floor_layer.z_index = -10
-	floor_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	floor_layer.scale = Vector2(HD_SCALE, HD_SCALE)
+	floor_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(floor_layer)
 
 	wall_layer = TileMapLayer.new()
 	wall_layer.z_index = -8
-	wall_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	wall_layer.scale = Vector2(HD_SCALE, HD_SCALE)
+	wall_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(wall_layer)
 
 	wall_occluders = Node2D.new()
@@ -182,6 +192,9 @@ func update_frame(anim_time: float, emotion_engine: EmotionEngine, alpha: float,
 		seated_slots: Dictionary, segment_colors: Dictionary,
 		bar_member_fn: Callable, fallback_fn: Callable,
 		is_walking_fn: Callable, walk_pose_fn: Callable) -> void:
+	var frame_delta := anim_time - _anim_time
+	if frame_delta < 0.0:
+		frame_delta = 0.0
 	_anim_time = anim_time
 	if layout == null or layout.venue_grid == null:
 		return
@@ -191,7 +204,7 @@ func update_frame(anim_time: float, emotion_engine: EmotionEngine, alpha: float,
 		_layout_signature = sig
 		rebuild_layout()
 
-	_animate_disco_environment()
+	_animate_disco_environment(frame_delta)
 	_animate_furniture_staff()
 	_sync_guests(emotion_engine, alpha, seated_slots, segment_colors,
 		bar_member_fn, fallback_fn, is_walking_fn, walk_pose_fn)
@@ -205,6 +218,29 @@ func spawn_payment_burst(world_pos: Vector2) -> void:
 	p.position = world_pos
 	p.restart()
 	p.emitting = true
+
+	if not _payment_ring_pool.is_empty():
+		var ring_data := _payment_ring_pool[_ring_cursor]
+		_ring_cursor = (_ring_cursor + 1) % _payment_ring_pool.size()
+		var ring: Sprite2D = ring_data["sprite"]
+		var old_tween: Tween = ring_data.get("tween", null)
+		if old_tween != null and old_tween.is_valid():
+			old_tween.kill()
+		ring.visible = true
+		ring.position = world_pos
+		ring.rotation = float(_ring_cursor) * 0.73
+		ring.scale = Vector2(0.14, 0.14)
+		ring.modulate = Color(1.0, 0.86, 0.42, 0.95)
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(ring, "scale", Vector2(0.72, 0.72), 0.44) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ring, "modulate:a", 0.0, 0.44) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.chain().tween_callback(func() -> void:
+			ring.visible = false
+		)
+		ring_data["tween"] = tw
 
 
 func _compute_layout_signature() -> String:
@@ -252,20 +288,23 @@ func _rebuild_tiles_and_walls(grid: VenueGrid, cell_px: int, pixel_size: Vector2
 				atlas = Vector2i(2, 1)
 			floor_layer.set_cell(cell, 0, atlas)
 
-	# Perimeter walls around (-1..width, -1..height)
+	# Perimeter walls around (-1..width, -1..height).
+	# (0,2) horizontal fluted wall, (1,2) vertical fluted wall, (2,2) pillar,
+	# (3,2) decorated horizontal wall, (0,3) decorated vertical wall.
 	for x in range(-1, grid.width + 1):
 		for y in [-1, grid.height]:
 			if y == grid.height and x == layout.entrance.x:
 				floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(3, 1))
 				continue
 			var is_corner := (x == -1 or x == grid.width)
-			var tile := Vector2i(2, 2) if is_corner else Vector2i(1 if (x % 4 == 0 and y == -1) else 0, 2)
+			var tile := Vector2i(2, 2) if is_corner else Vector2i(3 if posmod(x, 4) == 1 else 0, 2)
 			wall_layer.set_cell(Vector2i(x, y), 0, tile)
 	for y in range(0, grid.height):
 		for x in [-1, grid.width]:
 			if x == layout.entrance.x and y == layout.entrance.y:
 				continue
-			wall_layer.set_cell(Vector2i(x, y), 0, Vector2i(0, 2))
+			var tile := Vector2i(0, 3) if posmod(y, 4) == 2 else Vector2i(1, 2)
+			wall_layer.set_cell(Vector2i(x, y), 0, tile)
 
 	# Wall LightOccluders along north, west, east, south (leaving entrance doorway open)
 	var ent_x := float(layout.entrance.x) * float(cell_px)
@@ -310,13 +349,17 @@ func _rebuild_entrance(cell_px: int) -> void:
 
 	var sprite := Sprite2D.new()
 	sprite.texture = data["canvas"]
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	sprite.position = ent_center
+	sprite.scale = Vector2(HD_SCALE, HD_SCALE)
 	entrance_node.add_child(sprite)
 
 	var glow := Sprite2D.new()
 	glow.texture = data["glow"]
+	glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	glow.position = ent_center
-	glow.material = _unshaded_mat
+	glow.scale = Vector2(HD_SCALE, HD_SCALE)
+	glow.material = _add_unshaded_mat
 	entrance_node.add_child(glow)
 
 	var light := PointLight2D.new()
@@ -367,33 +410,37 @@ func _rebuild_furniture(cell_px: int) -> void:
 			VenueObject.Type.BAR:
 				tex_dict = ClubArtLibrary.bar_textures(size_px)
 				light_color = Color("#22d3ee")
-				light_energy = 1.65
-				light_scale = 3.2
+				light_energy = 1.35
+				light_scale = 3.0
 				cast_shadows = true
 			VenueObject.Type.VIP:
 				tex_dict = ClubArtLibrary.vip_textures(size_px)
 				light_color = Color("#f472b6")
-				light_energy = 1.45
+				light_energy = 1.25
 				light_scale = 2.4
 				cast_shadows = true
 			VenueObject.Type.DJ:
 				tex_dict = ClubArtLibrary.dj_textures(size_px)
 				light_color = Color("#a855f7")
-				light_energy = 1.85
-				light_scale = 3.1
+				light_energy = 1.55
+				light_scale = 3.0
 				cast_shadows = true
 			_:
 				tex_dict = ClubArtLibrary.table_textures(size_px)
 				light_color = Color("#fbbf24")
-				light_energy = 1.15
+				light_energy = 1.0
 				light_scale = 1.9
 		var body_sprite := Sprite2D.new()
 		body_sprite.texture = tex_dict["canvas"]
+		body_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		body_sprite.scale = Vector2(HD_SCALE, HD_SCALE)
 		root_node.add_child(body_sprite)
 
 		var glow_sprite := Sprite2D.new()
 		glow_sprite.texture = tex_dict["glow"]
-		glow_sprite.material = _unshaded_mat
+		glow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		glow_sprite.scale = Vector2(HD_SCALE, HD_SCALE)
+		glow_sprite.material = _add_unshaded_mat
 		root_node.add_child(glow_sprite)
 
 		var light := PointLight2D.new()
@@ -435,7 +482,7 @@ func _rebuild_furniture(cell_px: int) -> void:
 			if staff_sprite.texture != null:
 				var ds := 22.0 / maxf(1.0, float(staff_sprite.texture.get_width()))
 				staff_sprite.scale = Vector2(ds, ds)
-			staff_sprite.position = Vector2(0.0, -10.0)
+			staff_sprite.position = Vector2(0.0, -16.0)
 			root_node.add_child(staff_sprite)
 
 		_furniture_nodes[obj.id] = {
@@ -449,93 +496,51 @@ func _rebuild_furniture(cell_px: int) -> void:
 
 
 func _build_disco_lighting() -> void:
-	# Three additive RGB floor lights with soft blurred rims and wide halos.
-	# Overlaps still add to yellow (RG), cyan (GB), magenta (BR) and white (RGB).
-	var circle_texture := ClubArtLibrary.blurred_circle_texture(160)
-	var halo_texture := ClubArtLibrary.radial_light_texture()
-	var additive_material := CanvasItemMaterial.new()
-	additive_material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	additive_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	# Low alpha keeps the lights translucent so the polished floor reads through.
-	var core_alpha := 0.22
-	var halo_alpha := 0.13
-	var colors := [
-		Color(1.0, 0.0, 0.0),
-		Color(0.0, 1.0, 0.0),
-		Color(0.0, 0.0, 1.0),
-	]
-	var phases := [2.04, 3.92, 5.61]
-	for i in colors.size():
-		var base_color: Color = colors[i]
-		var halo := Sprite2D.new()
-		halo.texture = halo_texture
-		halo.material = additive_material
-		halo.modulate = Color(base_color.r, base_color.g, base_color.b, halo_alpha)
-		halo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		floor_lights_layer.add_child(halo)
+	# Roaming disco lights are spawned and animated by a reusable rig; the
+	# upgrade level decides how many (0..5) are visible at any time.
+	_disco_lights = DiscoLightRig.new()
+	_disco_lights.name = "DiscoLights"
+	floor_lights_layer.add_child(_disco_lights)
 
-		var disk := Sprite2D.new()
-		disk.texture = circle_texture
-		disk.material = additive_material
-		disk.modulate = Color(base_color.r, base_color.g, base_color.b, core_alpha)
-		disk.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		floor_lights_layer.add_child(disk)
-		_rgb_floor_lights.append({
-			"sprite": disk,
-			"halo": halo,
-			"phase": float(phases[i]),
-			"base_scale": 1.18,
-			"halo_scale": 1.04,
-		})
+	# Hanging holographic disco ball with a soft additive halo above the DJ.
+	_disco_ball_halo = Sprite2D.new()
+	_disco_ball_halo.texture = ClubArtLibrary.radial_light_texture()
+	_disco_ball_halo.material = _add_unshaded_mat
+	_disco_ball_halo.modulate = Color(0.62, 0.78, 1.0, 0.42)
+	_disco_ball_halo.scale = Vector2(0.42, 0.42)
+	_disco_ball_halo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	lighting_layer.add_child(_disco_ball_halo)
 
-	# Tiny decorative disco ball fixture above the dancefloor
 	_disco_ball_sprite = Sprite2D.new()
-	_disco_ball_sprite.texture = _make_disco_ball_texture()
+	_disco_ball_sprite.texture = ClubArtLibrary.disco_ball_texture(56)
 	_disco_ball_sprite.material = _unshaded_mat
+	_disco_ball_sprite.scale = Vector2(0.52, 0.52)
+	_disco_ball_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	lighting_layer.add_child(_disco_ball_sprite)
-
-
-func _make_disco_ball_texture() -> ImageTexture:
-	var s := 18
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var c := s / 2
-	for y in s:
-		for x in s:
-			var d := Vector2(x - c, y - c).length()
-			if d <= 6.5:
-				var checker := ((x / 2 + y / 2) % 2 == 0)
-				var col := Color("#f8fafc") if checker else Color("#67e8f9")
-				if d > 5.0:
-					col = col.darkened(0.35)
-				img.set_pixel(x, y, col)
-	return ImageTexture.create_from_image(img)
 
 
 func _layout_disco_rig(pixel_size: Vector2) -> void:
 	var center := dancefloor_rect.position + dancefloor_rect.size * 0.5
-	if _disco_ball_sprite != null:
-		_disco_ball_sprite.position = Vector2(center.x, maxf(18.0, dancefloor_rect.position.y - 16.0))
+	if _disco_lights != null:
+		_disco_lights.set_bounds(Rect2(Vector2.ZERO, pixel_size))
 
-	var anchors := [
-		Vector2(pixel_size.x * 0.27, 6.0),
-		Vector2(pixel_size.x * 0.50, 6.0),
-		Vector2(pixel_size.x * 0.73, 6.0),
-	]
-	for i in _rgb_floor_lights.size():
-		var entry := _rgb_floor_lights[i]
-		entry["anchor"] = anchors[i % anchors.size()]
+	var ball_pos := Vector2(center.x, clampf(dancefloor_rect.position.y - 74.0, 26.0, pixel_size.y * 0.32))
+	if _disco_ball_sprite != null:
+		_disco_ball_sprite.position = ball_pos
+	if _disco_ball_halo != null:
+		_disco_ball_halo.position = ball_pos
 
 
 func _build_particles() -> void:
-	var dot := ClubArtLibrary.particle_dot_texture()
+	var bokeh := ClubArtLibrary.bokeh_texture(32)
+	var spark := ClubArtLibrary.sparkle_texture(24)
 
-	# 1. Floating club atmospheric haze / dust motes
+	# 1. Floating club atmospheric haze / dust motes (soft bokeh discs).
 	_haze_particles = GPUParticles2D.new()
-	_haze_particles.amount = 48
-	_haze_particles.lifetime = 6.0
-	_haze_particles.preprocess = 2.0
-	_haze_particles.texture = dot
+	_haze_particles.amount = 44
+	_haze_particles.lifetime = 7.0
+	_haze_particles.preprocess = 2.5
+	_haze_particles.texture = bokeh
 	_haze_particles.material = _add_unshaded_mat
 	var haze_mat := ParticleProcessMaterial.new()
 	haze_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -545,18 +550,39 @@ func _build_particles() -> void:
 	haze_mat.initial_velocity_min = 4.0
 	haze_mat.initial_velocity_max = 12.0
 	haze_mat.gravity = Vector3.ZERO
-	haze_mat.scale_min = 0.25
-	haze_mat.scale_max = 0.65
-	haze_mat.color_ramp = _fade_ramp(Color(0.55, 0.82, 1.0, 0.22))
+	haze_mat.scale_min = 0.28
+	haze_mat.scale_max = 0.78
+	haze_mat.color_ramp = _fade_ramp(Color(0.58, 0.80, 1.0, 0.20))
 	_haze_particles.process_material = haze_mat
 	particles_layer.add_child(_haze_particles)
 
-	# 2. Disco floor sparkles
+	# 2. Slow drifting neon bokeh motes tinted through the reactor palette.
+	_motes_particles = GPUParticles2D.new()
+	_motes_particles.amount = 20
+	_motes_particles.lifetime = 6.5
+	_motes_particles.preprocess = 2.0
+	_motes_particles.texture = bokeh
+	_motes_particles.material = _add_unshaded_mat
+	var motes_mat := ParticleProcessMaterial.new()
+	motes_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	motes_mat.emission_box_extents = Vector3(430.0, 250.0, 0.0)
+	motes_mat.direction = Vector3(0.6, -0.6, 0.0)
+	motes_mat.spread = 110.0
+	motes_mat.initial_velocity_min = 3.0
+	motes_mat.initial_velocity_max = 9.0
+	motes_mat.gravity = Vector3.ZERO
+	motes_mat.scale_min = 0.22
+	motes_mat.scale_max = 0.52
+	motes_mat.color_ramp = _neon_mote_ramp()
+	_motes_particles.process_material = motes_mat
+	particles_layer.add_child(_motes_particles)
+
+	# 3. Disco floor sparkles (4-point stars in the reactor palette).
 	_disco_particles = GPUParticles2D.new()
-	_disco_particles.amount = 34
-	_disco_particles.lifetime = 2.2
+	_disco_particles.amount = 36
+	_disco_particles.lifetime = 2.4
 	_disco_particles.preprocess = 1.0
-	_disco_particles.texture = dot
+	_disco_particles.texture = spark
 	_disco_particles.material = _add_unshaded_mat
 	var disco_mat := ParticleProcessMaterial.new()
 	disco_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -566,34 +592,43 @@ func _build_particles() -> void:
 	disco_mat.initial_velocity_min = 6.0
 	disco_mat.initial_velocity_max = 20.0
 	disco_mat.gravity = Vector3.ZERO
-	disco_mat.scale_min = 0.22
-	disco_mat.scale_max = 0.55
+	disco_mat.scale_min = 0.24
+	disco_mat.scale_max = 0.60
 	disco_mat.color_ramp = _disco_sparkle_ramp()
 	_disco_particles.process_material = disco_mat
 	particles_layer.add_child(_disco_particles)
 
-	# 3. Payment burst pool
+	# 4. Payment burst pool (gold star burst + expanding ring ripple).
 	for i in 6:
 		var burst := GPUParticles2D.new()
-		burst.amount = 10
-		burst.lifetime = 0.55
+		burst.amount = 16
+		burst.lifetime = 0.6
 		burst.one_shot = true
-		burst.explosiveness = 0.92
+		burst.explosiveness = 0.94
 		burst.emitting = false
-		burst.texture = dot
+		burst.texture = ClubArtLibrary.sparkle_texture(24)
 		burst.material = _add_unshaded_mat
 		var bmat := ParticleProcessMaterial.new()
 		bmat.direction = Vector3(0.0, -1.0, 0.0)
-		bmat.spread = 110.0
-		bmat.initial_velocity_min = 24.0
-		bmat.initial_velocity_max = 52.0
-		bmat.gravity = Vector3(0.0, 48.0, 0.0)
-		bmat.scale_min = 0.25
-		bmat.scale_max = 0.5
-		bmat.color_ramp = _fade_ramp(Color(1.0, 0.88, 0.35, 0.95))
+		bmat.spread = 180.0
+		bmat.initial_velocity_min = 30.0
+		bmat.initial_velocity_max = 76.0
+		bmat.gravity = Vector3(0.0, 46.0, 0.0)
+		bmat.scale_min = 0.30
+		bmat.scale_max = 0.66
+		bmat.color_ramp = _fade_ramp(Color(1.0, 0.86, 0.38, 0.98))
 		burst.process_material = bmat
 		particles_layer.add_child(burst)
 		_payment_burst_pool.append(burst)
+
+	for i in 6:
+		var ring := Sprite2D.new()
+		ring.texture = ClubArtLibrary.payment_ring_texture(96)
+		ring.material = _add_unshaded_mat
+		ring.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ring.visible = false
+		particles_layer.add_child(ring)
+		_payment_ring_pool.append({"sprite": ring, "tween": null})
 
 
 func _layout_particles(pixel_size: Vector2) -> void:
@@ -602,6 +637,11 @@ func _layout_particles(pixel_size: Vector2) -> void:
 		var mat := _haze_particles.process_material as ParticleProcessMaterial
 		if mat != null:
 			mat.emission_box_extents = Vector3(pixel_size.x * 0.48, pixel_size.y * 0.48, 0.0)
+	if _motes_particles != null:
+		_motes_particles.position = pixel_size * 0.5
+		var mmat := _motes_particles.process_material as ParticleProcessMaterial
+		if mmat != null:
+			mmat.emission_box_extents = Vector3(pixel_size.x * 0.47, pixel_size.y * 0.46, 0.0)
 	if _disco_particles != null:
 		_disco_particles.position = dancefloor_rect.position + dancefloor_rect.size * 0.5
 		var dmat := _disco_particles.process_material as ParticleProcessMaterial
@@ -609,55 +649,44 @@ func _layout_particles(pixel_size: Vector2) -> void:
 			dmat.emission_box_extents = Vector3(dancefloor_rect.size.x * 0.46, dancefloor_rect.size.y * 0.46, 0.0)
 
 
-func _animate_disco_environment() -> void:
+func _animate_disco_environment(frame_delta: float) -> void:
 	var dj_active := false
 	var sound_level := 0
 	var equip_level := 0
+	var light_level := 0
 	if config != null:
 		dj_active = config.get_bool("dj_purchased") or _find_first_object(VenueObject.Type.DJ) != null
 		sound_level = config.get_int("sound_system_level")
 		equip_level = config.get_int("dj_equipment_level")
+		light_level = config.get_int("disco_lights_level")
 
 	var hype := 0.35 + (0.65 if dj_active else 0.0) + float(sound_level + equip_level) * 0.08
 	var bpm := 1.8 + (0.7 if dj_active else 0.0) + float(sound_level) * 0.15
 
 	if dancefloor_material != null:
 		dancefloor_material.set_shader_parameter("anim_time", _anim_time)
-		dancefloor_material.set_shader_parameter("intensity", clampf(0.28 + hype * 0.55, 0.28, 1.35))
+		dancefloor_material.set_shader_parameter("intensity", clampf(0.34 + hype * 0.62, 0.34, 1.45))
 		dancefloor_material.set_shader_parameter("bpm_speed", bpm)
+
+	if _disco_lights != null:
+		_disco_lights.set_light_count(light_level)
+		_disco_lights.advance(frame_delta)
 
 	if _disco_ball_sprite != null:
 		_disco_ball_sprite.rotation = sin(_anim_time * 1.4) * 0.12
-		var shimmer := 0.92 + 0.15 * sin(_anim_time * 5.0)
-		_disco_ball_sprite.scale = Vector2(shimmer, shimmer)
+		var shimmer := 0.92 + 0.10 * sin(_anim_time * 5.0)
+		_disco_ball_sprite.scale = Vector2(0.52, 0.52) * shimmer
+	if _disco_ball_halo != null:
+		var halo_pulse := 0.90 + 0.12 * sin(_anim_time * 2.6 + 0.7)
+		_disco_ball_halo.scale = Vector2(0.42, 0.42) * halo_pulse
+		_disco_ball_halo.modulate = Color(0.62, 0.78, 1.0, 0.36 + 0.08 * sin(_anim_time * 2.6))
 
 	if _disco_particles != null:
 		_disco_particles.emitting = dj_active or (simulation != null and simulation.state.active_persons() > 0)
 
-	_animate_rgb_floor_lights(layout.venue_grid.pixel_size(), hype, dj_active)
 
-
-func _animate_rgb_floor_lights(pixel_size: Vector2, hype: float, dj_active: bool) -> void:
-	var margin := 76.0
-	for i in _rgb_floor_lights.size():
-		var entry := _rgb_floor_lights[i]
-		var disk: Sprite2D = entry["sprite"]
-		var halo: Sprite2D = entry["halo"]
-		var phase: float = entry["phase"]
-		var sweep_speed := 0.55 + float(i) * 0.14 + (0.25 if dj_active else 0.0)
-		var angle := sin(_anim_time * sweep_speed + phase) * 0.80
-		var anchor: Vector2 = entry.get("anchor", Vector2(pixel_size.x * 0.5, 0.0))
-		var dir := Vector2(-sin(angle), cos(angle))
-		var target := anchor + dir * (pixel_size.y * 0.58)
-		target.x = clampf(target.x, margin, maxf(margin, pixel_size.x - margin))
-		target.y = clampf(target.y, margin, maxf(margin, pixel_size.y - margin))
-		disk.position = target
-		var pulse := 1.0 + 0.04 * sin(_anim_time * (2.2 + hype) * 1.4 + phase)
-		var scale_value := float(entry["base_scale"]) * pulse
-		disk.scale = Vector2(scale_value, scale_value)
-		halo.position = target
-		var halo_scale := float(entry["halo_scale"]) * (pulse + 0.03 * sin(_anim_time * 1.7 + phase))
-		halo.scale = Vector2(halo_scale, halo_scale)
+func get_disco_light_count() -> int:
+	return _disco_lights.light_count() if _disco_lights != null else 0
 
 
 func _animate_furniture_staff() -> void:
@@ -725,6 +754,8 @@ func _sync_guests(emotion_engine: EmotionEngine, alpha: float,
 				var backdrop: Sprite2D = node_data["backdrop"]
 				var drink: Sprite2D = node_data["drink"]
 				var halo: Sprite2D = node_data["halo"]
+				var aura: Sprite2D = node_data["aura"]
+				var sparkle: Sprite2D = node_data.get("sparkle", null)
 
 				var style := _guest_style(member_segment)
 				var target_px := minf(base_icon * float(style["scale"]), icon_cap)
@@ -762,15 +793,47 @@ func _sync_guests(emotion_engine: EmotionEngine, alpha: float,
 				sprite.modulate = Color(tint.r, tint.g, tint.b, p_alpha)
 
 				if backdrop != null:
-					var bd_scale := (target_px * 1.15) / 24.0
+					var bd_scale := (target_px * 1.56) / 48.0
 					backdrop.scale = Vector2(bd_scale, bd_scale)
-					backdrop.modulate.a = 0.55 * p_alpha
+					backdrop.modulate = Color(0.015, 0.015, 0.05, 0.62 * p_alpha)
+
+				if aura != null:
+					var aura_color: Color = segment_colors.get(member_segment, seg_color)
+					var aura_alpha := float(SEGMENT_AURA_ALPHA.get(member_segment, 0.5))
+					var aura_scale := (target_px * 1.82) / 64.0
+					var aura_pulse := 0.95 + 0.05 * sin(_anim_time * 2.6 + float(group.id + idx) * 1.7)
+					aura.position = Vector2(0.0, target_px * 0.26)
+					aura.scale = Vector2(aura_scale, aura_scale) * aura_pulse
+					aura.modulate = Color(aura_color.r, aura_color.g, aura_color.b, aura_alpha * p_alpha)
 
 				drink.visible = (seated or at_bar) and override_icon.is_empty()
+				if drink.visible:
+					var drink_scale := (target_px * 0.72) / 40.0
+					drink.scale = Vector2(drink_scale, drink_scale)
+					drink.position = Vector2(target_px * 0.38,
+						target_px * 0.06 + sin(_anim_time * 3.2 + float(group.id + idx)) * 0.8)
+					drink.modulate = Color(1.0, 1.0, 1.0, p_alpha)
+
 				if halo != null:
 					halo.visible = group.special
 					if group.special:
-						halo.rotation = _anim_time * 1.1
+						var halo_scale := (target_px * 2.02) / 96.0
+						var halo_pulse := 1.0 + 0.05 * sin(_anim_time * 3.1 + float(group.id) * 1.3)
+						halo.position = Vector2(0.0, -1.0)
+						halo.scale = Vector2(halo_scale, halo_scale) * halo_pulse
+						halo.rotation = _anim_time * 0.55
+						halo.modulate = Color(1.0, 0.82, 0.34,
+							(0.72 + 0.18 * sin(_anim_time * 3.4 + float(group.id) * 1.3)) * p_alpha)
+
+				if sparkle != null:
+					var bob := sin(_anim_time * 2.8 + float(group.id + idx) * 1.9)
+					var sp_scale := (target_px * 0.58) / 32.0
+					sparkle.scale = Vector2(sp_scale, sp_scale) * (0.82 + 0.18 * bob)
+					sparkle.position = Vector2(target_px * 0.52, -target_px * 0.56 + bob * 1.6)
+					sparkle.rotation = _anim_time * 0.6
+					var sp_col := Color(1.0, 0.86, 0.42) if member_segment == "wealthy" else Color(1.0, 0.52, 0.80)
+					sparkle.modulate = Color(sp_col.r, sp_col.g, sp_col.b,
+						(0.70 + 0.26 * bob) * p_alpha)
 
 	for key in _guest_nodes.keys():
 		if not seen.has(key):
@@ -802,12 +865,24 @@ func _get_or_create_guest_node(key: String, segment_id: String, variant: int, is
 	var root := Node2D.new()
 	guests_layer.add_child(root)
 
+	# Dark contact oval keeps colored emoji faces readable over bright trim.
 	var backdrop := Sprite2D.new()
-	backdrop.texture = ClubArtLibrary.particle_dot_texture(24)
+	backdrop.texture = ClubArtLibrary.guest_backdrop_texture(48)
+	backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	backdrop.material = _unshaded_mat
-	backdrop.modulate = Color(0.02, 0.02, 0.06, 0.65)
-	backdrop.z_index = -1
+	backdrop.modulate = Color(0.015, 0.015, 0.05, 0.62)
+	backdrop.z_index = -2
 	root.add_child(backdrop)
+
+	# Segment-colored crisp neon orbit ring on the floor around each guest.
+	var aura := Sprite2D.new()
+	aura.texture = ClubArtLibrary.guest_aura_texture(64)
+	aura.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	aura.material = _add_unshaded_mat
+	aura.modulate = Color(seg_color.r, seg_color.g, seg_color.b,
+		float(SEGMENT_AURA_ALPHA.get(segment_id, 0.5)))
+	aura.z_index = -1
+	root.add_child(aura)
 
 	var sprite := Sprite2D.new()
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -815,33 +890,38 @@ func _get_or_create_guest_node(key: String, segment_id: String, variant: int, is
 	sprite.texture = _guest_icons.get(segment_id, ClubArtLibrary.guest_texture(segment_id, variant))
 	root.add_child(sprite)
 
-	# Small bright cocktail glass near hand when seated/at bar
+	# Small HD cocktail glass near hand when seated/at bar.
 	var drink := Sprite2D.new()
 	drink.texture = _make_drink_icon(variant)
+	drink.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	drink.material = _unshaded_mat
-	drink.position = Vector2(9.0, 4.0)
+	drink.position = Vector2(8.0, 2.0)
 	drink.visible = false
 	root.add_child(drink)
 
-	# Golden shimmer ring for special VIP guests
+	# Golden rotating crown halo for special VIP guests.
 	var halo: Sprite2D = null
 	if is_special:
 		halo = Sprite2D.new()
-		halo.texture = ClubArtLibrary.particle_dot_texture(24)
+		halo.texture = ClubArtLibrary.vip_halo_texture(96)
+		halo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		halo.material = _add_unshaded_mat
-		halo.modulate = Color(1.0, 0.85, 0.30, 0.55)
-		halo.scale = Vector2(1.35, 1.35)
+		halo.modulate = Color(1.0, 0.82, 0.34, 0.72)
+		halo.position = Vector2(0.0, -1.0)
+		halo.scale = Vector2(0.42, 0.42)
 		halo.z_index = -1
 		root.add_child(halo)
-	else:
-		# Subtle segment aura on floor
-		var aura := Sprite2D.new()
-		aura.texture = ClubArtLibrary.particle_dot_texture(24)
-		aura.material = _add_unshaded_mat
-		aura.modulate = Color(seg_color.r, seg_color.g, seg_color.b, 0.16)
-		aura.scale = Vector2(1.1, 1.1)
-		aura.z_index = -1
-		root.add_child(aura)
+
+	# Twinkling additive star for wealthy and VIP guests.
+	var sparkle: Sprite2D = null
+	if segment_id == "wealthy" or segment_id == "vip_special":
+		sparkle = Sprite2D.new()
+		sparkle.texture = ClubArtLibrary.sparkle_texture(32)
+		sparkle.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		sparkle.material = _add_unshaded_mat
+		sparkle.modulate = Color(1.0, 0.86, 0.42, 0.8)
+		sparkle.scale = Vector2(0.32, 0.32)
+		root.add_child(sparkle)
 
 	var data := {
 		"root": root,
@@ -849,6 +929,8 @@ func _get_or_create_guest_node(key: String, segment_id: String, variant: int, is
 		"backdrop": backdrop,
 		"drink": drink,
 		"halo": halo,
+		"aura": aura,
+		"sparkle": sparkle,
 	}
 	_guest_nodes[key] = data
 	return data
@@ -908,24 +990,7 @@ func _icon_cap_for_object(venue_object: VenueObject, at_bar: bool) -> float:
 
 
 func _make_drink_icon(variant: int) -> ImageTexture:
-	var k := variant % 3
-	if _drink_cache.has(k):
-		return _drink_cache[k]
-	var img := Image.create(5, 6, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var cols := [Color("#22d3ee"), Color("#f472b6"), Color("#a3e635")]
-	var c: Color = cols[k]
-	img.set_pixel(1, 1, Color.WHITE)
-	img.set_pixel(2, 1, c)
-	img.set_pixel(3, 1, c)
-	img.set_pixel(1, 2, c)
-	img.set_pixel(2, 2, c)
-	img.set_pixel(3, 2, c)
-	img.set_pixel(2, 3, Color("#e2e8f0"))
-	img.set_pixel(2, 4, Color("#e2e8f0"))
-	var tex := ImageTexture.create_from_image(img)
-	_drink_cache[k] = tex
-	return tex
+	return ClubArtLibrary.drink_icon_texture(variant)
 
 
 func _add_box_occluder(parent: Node2D, rect: Rect2) -> void:
@@ -977,6 +1042,21 @@ func _fade_ramp(base: Color) -> GradientTexture1D:
 		Color(base.r, base.g, base.b, 0.0),
 	])
 	g.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+	var tex := GradientTexture1D.new()
+	tex.gradient = g
+	return tex
+
+
+func _neon_mote_ramp() -> GradientTexture1D:
+	var g := Gradient.new()
+	g.colors = PackedColorArray([
+		Color(0.13, 0.83, 0.94, 0.0),
+		Color(0.13, 0.83, 0.94, 0.42),
+		Color(1.0, 0.33, 0.66, 0.42),
+		Color(1.0, 0.78, 0.32, 0.36),
+		Color(0.64, 0.90, 0.24, 0.0),
+	])
+	g.offsets = PackedFloat32Array([0.0, 0.22, 0.5, 0.78, 1.0])
 	var tex := GradientTexture1D.new()
 	tex.gradient = g
 	return tex

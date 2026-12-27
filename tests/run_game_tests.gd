@@ -25,6 +25,7 @@ func _initialize() -> void:
 		"test_insufficient_funds",
 		"test_upgrade_cost_growth",
 		"test_promo_upgrades",
+		"test_disco_lights_upgrade",
 		"test_every_upgrade_purchasable",
 	]
 	print("Running %d game test groups." % tests.size())
@@ -314,7 +315,35 @@ func test_promo_upgrades() -> void:
 		"influencers raise the special guest chance")
 
 
-# --- 13. Every upgrade can be bought ----------------------------------------
+# --- 13. Disco lights upgrade ------------------------------------------------
+
+func test_disco_lights_upgrade() -> void:
+	var world := make_world(100000.0)
+	with_bar(world)
+	var config: ConfigManager = world["config"]
+	var progression: GameProgression = world["progression"]
+	check(UpgradeCatalog.CATEGORIES.has("lights"), "the lights category exists")
+	check(UpgradeCatalog.has_upgrade("disco_lights"), "the disco lights upgrade exists")
+	check_eq(config.get_int("disco_lights_level"), 0, "a new game starts without disco lights")
+	var info := progression.get_upgrade_info("disco_lights")
+	check_eq(str(info.get("category", "")), "lights", "disco lights live in the lights category")
+	check_eq(int(info.get("max_level", 0)), 5, "disco lights have five upgrade levels")
+	check(bool(info.get("unlocked", false)), "disco lights are unlocked from the start")
+	for level in range(1, 6):
+		var result := progression.buy("disco_lights")
+		check(bool(result.get("ok", false)), "disco lights level %d can be bought" % level)
+		check_eq(progression.get_level("disco_lights"), level,
+			"disco lights upgrade reaches level %d" % level)
+		check_eq(config.get_int("disco_lights_level"), level,
+			"the config spawns %d disco lights" % level)
+	check(bool(progression.get_upgrade_info("disco_lights")["maxed"]),
+		"disco lights report maxed at level five")
+	var extra := progression.buy("disco_lights")
+	check(not bool(extra.get("ok", true)), "a sixth light cannot be bought")
+	check_eq(config.get_int("disco_lights_level"), 5, "the light count stays capped at five")
+
+
+# --- 14. Every upgrade can be bought ----------------------------------------
 
 func test_every_upgrade_purchasable() -> void:
 	var world := make_world(10000000.0)
