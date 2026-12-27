@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_mixed_group_members()
 	_test_member_paths_to_bar()
 	_test_member_paths_to_shared_table()
+	_test_disco_lights()
 	if _failures == 0:
 		print("ALL ANIMATION TESTS PASSED  (%d checks)" % _checks)
 		quit(0)
@@ -36,6 +37,11 @@ func check(condition: bool, message: String) -> void:
 
 func check_eq(actual: Variant, expected: Variant, message: String) -> void:
 	check(actual == expected, "%s (expected %s, got %s)" % [message, str(expected), str(actual)])
+
+
+func check_approx(actual: float, expected: float, epsilon: float, message: String) -> void:
+	check(absf(actual - expected) <= epsilon,
+		"%s (expected %.4f +/- %.4f, got %.4f)" % [message, expected, epsilon, actual])
 
 
 func _test_easing_curves() -> void:
@@ -278,6 +284,130 @@ func _test_member_paths_to_bar() -> void:
 		for j in range(i + 1, group.members.size()):
 			check(member.position.distance_to(group.members[j].position) >= 0.45,
 				"settled bar members do not overlap")
+
+
+func _test_disco_lights() -> void:
+	check_eq(DiscoLight.COLOR_NAMES, ["red", "green", "blue"],
+		"disco lights cycle through red, green and blue")
+	check_eq(DiscoLight.SHAPE_NAMES, ["square", "circle", "triangle"],
+		"disco lights cycle through square, circle and triangle")
+	check(is_equal_approx(DiscoLight.NORMAL_SHAPE_INTERVAL, 1.0),
+		"normal effect changes shape every second")
+	check(is_equal_approx(DiscoLight.NORMAL_COLOR_INTERVAL, 1.5),
+		"normal effect changes color every 1.5 seconds")
+	check(is_equal_approx(DiscoLight.FAST_SHAPE_INTERVAL, 0.2),
+		"fast effect changes shape every 0.2 seconds")
+	check(is_equal_approx(DiscoLight.FAST_COLOR_INTERVAL, 0.4),
+		"fast effect changes color every 0.4 seconds")
+	check(is_equal_approx(DiscoLightRig.NORMAL_DURATION, 5.0),
+		"normal effect lasts five seconds")
+	check(is_equal_approx(DiscoLightRig.FAST_DURATION, 1.5),
+		"fast effect lasts 1.5 seconds")
+
+	var bounds := Rect2(0.0, 0.0, 800.0, 600.0)
+	var light := DiscoLight.new()
+	light.setup(12345, bounds)
+	check(bounds.has_point(light.position), "a light spawns inside the venue frame")
+	var start_shape := light.shape_index
+	var start_color := light.color_index
+	check_approx(light.current_speed(), DiscoLight.BASE_SPEED, 0.001,
+		"a light starts at the normal movement speed")
+	light.advance(0.99)
+	check_eq(light.shape_changes, 0, "normal shape waits for one second")
+	check_eq(light.color_changes, 0, "normal color waits for 1.5 seconds")
+	light.advance(0.01)
+	check_eq(light.shape_changes, 1, "normal shape changes after one second")
+	check(light.shape_index != start_shape, "a shape change picks a different shape")
+	light.advance(0.49)
+	check_eq(light.color_changes, 0, "normal color has not changed before 1.5 seconds")
+	check_eq(light.shape_changes, 1, "normal shape waits a full second for the next change")
+	light.advance(0.01)
+	check_eq(light.color_changes, 1, "normal color changes after 1.5 seconds")
+	check(light.color_index != start_color, "a color change picks a different color")
+	light.advance(3.5)
+	check_eq(light.shape_changes, 5, "normal mode changes shape five times in five seconds")
+	check_eq(light.color_changes, 3, "normal mode changes color three times in five seconds")
+
+	light.set_fast_mode(true)
+	check_approx(light.current_speed(), DiscoLight.BASE_SPEED * 3.0, 0.001,
+		"fast mode moves three times faster")
+	var fast_shape := light.shape_index
+	var fast_color := light.color_index
+	light.advance(0.19)
+	check_eq(light.shape_changes, 5, "fast shape waits for 0.2 seconds")
+	light.advance(0.01)
+	check_eq(light.shape_changes, 6, "fast shape changes after 0.2 seconds")
+	check(light.shape_index != fast_shape, "fast shape changes pick a different shape")
+	light.advance(0.19)
+	check_eq(light.color_changes, 3, "fast color waits for 0.4 seconds")
+	light.advance(0.01)
+	check_eq(light.shape_changes, 7, "fast shape changed twice by 0.4 seconds")
+	check_eq(light.color_changes, 4, "fast color changes after 0.4 seconds")
+	check(light.color_index != fast_color, "fast color changes pick a different color")
+	light.free()
+
+	var rig := DiscoLightRig.new()
+	rig.set_bounds(bounds)
+	for count in range(0, 6):
+		rig.set_light_count(count)
+		check_eq(rig.light_count(), count, "rig spawns exactly %d reusable lights" % count)
+	rig.set_light_count(9)
+	check_eq(rig.light_count(), 5, "rig caps the light count at five")
+	rig.set_light_count(-3)
+	check_eq(rig.light_count(), 0, "rig clamps negative light counts to zero")
+	rig.set_light_count(1)
+	var rig_light: DiscoLight = rig.get_lights()[0]
+	check(not rig.fast_mode, "the effect loop starts in normal mode")
+	rig.advance(4.9)
+	check(not rig.fast_mode, "normal mode is still active before five seconds")
+	check_eq(rig_light.shape_changes, 4, "normal shape changed four times before five seconds")
+	check_eq(rig_light.color_changes, 3, "normal color changed three times before five seconds")
+	rig.advance(0.11)
+	check(rig.fast_mode, "fast mode starts after five seconds")
+	check_eq(rig_light.shape_changes, 5, "normal shape changed five times in five seconds")
+	check_eq(rig_light.color_changes, 3, "normal color changed three times in five seconds")
+	var shapes_before_fast := rig_light.shape_changes
+	var colors_before_fast := rig_light.color_changes
+	rig.advance(1.5)
+	check(not rig.fast_mode, "fast mode lasts 1.5 seconds")
+	check_eq(rig_light.shape_changes - shapes_before_fast, 7,
+		"fast shape changes seven times in 1.5 seconds")
+	check_eq(rig_light.color_changes - colors_before_fast, 3,
+		"fast color changes three times in 1.5 seconds")
+	rig.advance(5.0)
+	check(rig.fast_mode, "normal and fast effects loop alternately")
+
+	rig.set_light_count(0)
+	var idle_rig := DiscoLightRig.new()
+	idle_rig.set_bounds(bounds)
+	idle_rig.advance(100.0)
+	check(not idle_rig.fast_mode, "the effect loop waits while there are no lights")
+	idle_rig.set_light_count(1)
+	idle_rig.advance(4.9)
+	check(not idle_rig.fast_mode, "a newly spawned light starts in normal mode")
+	idle_rig.free()
+
+	rig.set_light_count(5)
+	var min_pos := Vector2(INF, INF)
+	var max_pos := Vector2(-INF, -INF)
+	var all_inside := true
+	for _step in 600:
+		rig.advance(0.1)
+		for moving_light in rig.get_lights():
+			var p := moving_light.position
+			if p.x < bounds.position.x - 0.001 or p.x > bounds.end.x + 0.001 \
+					or p.y < bounds.position.y - 0.001 or p.y > bounds.end.y + 0.001:
+				all_inside = false
+			min_pos.x = minf(min_pos.x, p.x)
+			min_pos.y = minf(min_pos.y, p.y)
+			max_pos.x = maxf(max_pos.x, p.x)
+			max_pos.y = maxf(max_pos.y, p.y)
+	check(all_inside, "disco lights stay inside the venue frame")
+	check((max_pos.x - min_pos.x) / bounds.size.x > 0.75,
+		"disco lights roam across most of the venue width")
+	check((max_pos.y - min_pos.y) / bounds.size.y > 0.75,
+		"disco lights roam across most of the venue height")
+	rig.free()
 
 
 func _test_member_paths_to_shared_table() -> void:

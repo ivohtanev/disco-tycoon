@@ -7,8 +7,6 @@ extends Node2D
 ## disco shaders to create an atmospheric 2D nightclub.
 
 const DISCO_FLOOR_SHADER: Shader = preload("res://assets/shaders/disco_floor.gdshader")
-const REACTOR_ORB_SHADER: Shader = preload("res://assets/shaders/reactor_orb.gdshader")
-const REACTOR_RINGS_SHADER: Shader = preload("res://assets/shaders/reactor_rings.gdshader")
 const ClubArtLibrary = preload("res://scripts/ui/visuals/ClubArtLibrary.gd")
 const HD_SCALE := 0.5
 
@@ -53,9 +51,7 @@ var _guest_icons: Dictionary[String, Texture2D] = {}
 var _emotion_icons: Dictionary[String, Texture2D] = {}
 var _staff_icons: Dictionary[String, Texture2D] = {}
 var _furniture_nodes: Dictionary = {} # object_id -> Dictionary
-var _rgb_floor_lights: Array[Dictionary] = []
-var _reactor_rings_sprite: ColorRect
-var _reactor_rings_material: ShaderMaterial
+var _disco_lights: DiscoLightRig
 var _disco_ball_sprite: Sprite2D
 var _disco_ball_halo: Sprite2D
 var _haze_particles: GPUParticles2D
@@ -66,11 +62,6 @@ var _payment_ring_pool: Array[Dictionary] = []
 var _burst_cursor: int = 0
 var _ring_cursor: int = 0
 
-const ORB_COLORS := [
-	{"primary": Color("#22d3ee"), "accent": Color("#f472b6")},
-	{"primary": Color("#f472b6"), "accent": Color("#fbbf24")},
-	{"primary": Color("#fbbf24"), "accent": Color("#22d3ee")},
-]
 const SEGMENT_AURA_ALPHA := {
 	"poor": 0.36, "low": 0.52, "medium": 0.62, "wealthy": 0.74, "vip_special": 0.86,
 }
@@ -201,6 +192,9 @@ func update_frame(anim_time: float, emotion_engine: EmotionEngine, alpha: float,
 		seated_slots: Dictionary, segment_colors: Dictionary,
 		bar_member_fn: Callable, fallback_fn: Callable,
 		is_walking_fn: Callable, walk_pose_fn: Callable) -> void:
+	var frame_delta := anim_time - _anim_time
+	if frame_delta < 0.0:
+		frame_delta = 0.0
 	_anim_time = anim_time
 	if layout == null or layout.venue_grid == null:
 		return
@@ -210,7 +204,7 @@ func update_frame(anim_time: float, emotion_engine: EmotionEngine, alpha: float,
 		_layout_signature = sig
 		rebuild_layout()
 
-	_animate_disco_environment()
+	_animate_disco_environment(frame_delta)
 	_animate_furniture_staff()
 	_sync_guests(emotion_engine, alpha, seated_slots, segment_colors,
 		bar_member_fn, fallback_fn, is_walking_fn, walk_pose_fn)
@@ -502,42 +496,11 @@ func _rebuild_furniture(cell_px: int) -> void:
 
 
 func _build_disco_lighting() -> void:
-	# Large, low-intensity reactor atom rings anchored to the dancefloor.
-	_reactor_rings_material = ShaderMaterial.new()
-	_reactor_rings_material.shader = REACTOR_RINGS_SHADER
-	_reactor_rings_sprite = ColorRect.new()
-	_reactor_rings_sprite.material = _reactor_rings_material
-	_reactor_rings_sprite.color = Color(1.0, 1.0, 1.0, 1.0)
-	_reactor_rings_sprite.size = Vector2(520.0, 360.0)
-	_reactor_rings_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	floor_lights_layer.add_child(_reactor_rings_sprite)
-
-	# Three crisp additive reactor orbs (cyan, magenta, amber) drifting over
-	# the floor. Each is a small hot core with orbiting neon rings and sparks.
-	var orb_size := 230.0
-	for i in ORB_COLORS.size():
-		var palette: Dictionary = ORB_COLORS[i]
-		var mat := ShaderMaterial.new()
-		mat.shader = REACTOR_ORB_SHADER
-		mat.set_shader_parameter("primary_color", palette["primary"])
-		mat.set_shader_parameter("accent_color", palette["accent"])
-		mat.set_shader_parameter("phase", float(i) * 2.17)
-		mat.set_shader_parameter("intensity", 0.72)
-		mat.set_shader_parameter("pulse", 1.0)
-		var orb := ColorRect.new()
-		orb.material = mat
-		orb.color = Color(1.0, 1.0, 1.0, 1.0)
-		orb.size = Vector2(orb_size, orb_size)
-		orb.pivot_offset = Vector2(orb_size, orb_size) * 0.5
-		orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		orb.position = Vector2(-orb_size * 0.5, -orb_size * 0.5)
-		floor_lights_layer.add_child(orb)
-		_rgb_floor_lights.append({
-			"sprite": orb,
-			"material": mat,
-			"phase": float(i) * 2.17,
-			"base_scale": 1.0,
-		})
+	# Roaming disco lights are spawned and animated by a reusable rig; the
+	# upgrade level decides how many (0..5) are visible at any time.
+	_disco_lights = DiscoLightRig.new()
+	_disco_lights.name = "DiscoLights"
+	floor_lights_layer.add_child(_disco_lights)
 
 	# Hanging holographic disco ball with a soft additive halo above the DJ.
 	_disco_ball_halo = Sprite2D.new()
@@ -558,18 +521,10 @@ func _build_disco_lighting() -> void:
 
 func _layout_disco_rig(pixel_size: Vector2) -> void:
 	var center := dancefloor_rect.position + dancefloor_rect.size * 0.5
-	if _reactor_rings_sprite != null:
-		var rings_size := Vector2(dancefloor_rect.size.x * 2.15, dancefloor_rect.size.y * 2.35)
-		rings_size.x = minf(rings_size.x, pixel_size.x * 0.86)
-		rings_size.y = minf(rings_size.y, pixel_size.y * 0.78)
-		_reactor_rings_sprite.size = rings_size
-		_reactor_rings_sprite.position = center - rings_size * 0.5
-		_reactor_rings_sprite.pivot_offset = rings_size * 0.5
-		if _reactor_rings_material != null:
-			_reactor_rings_material.set_shader_parameter("aspect", rings_size.x / maxf(1.0, rings_size.y))
+	if _disco_lights != null:
+		_disco_lights.set_bounds(Rect2(Vector2.ZERO, pixel_size))
 
 	var ball_pos := Vector2(center.x, clampf(dancefloor_rect.position.y - 74.0, 26.0, pixel_size.y * 0.32))
-	# Remove the now-unused top anchor table; orbs orbit the dancefloor itself.
 	if _disco_ball_sprite != null:
 		_disco_ball_sprite.position = ball_pos
 	if _disco_ball_halo != null:
@@ -694,14 +649,16 @@ func _layout_particles(pixel_size: Vector2) -> void:
 			dmat.emission_box_extents = Vector3(dancefloor_rect.size.x * 0.46, dancefloor_rect.size.y * 0.46, 0.0)
 
 
-func _animate_disco_environment() -> void:
+func _animate_disco_environment(frame_delta: float) -> void:
 	var dj_active := false
 	var sound_level := 0
 	var equip_level := 0
+	var light_level := 0
 	if config != null:
 		dj_active = config.get_bool("dj_purchased") or _find_first_object(VenueObject.Type.DJ) != null
 		sound_level = config.get_int("sound_system_level")
 		equip_level = config.get_int("dj_equipment_level")
+		light_level = config.get_int("disco_lights_level")
 
 	var hype := 0.35 + (0.65 if dj_active else 0.0) + float(sound_level + equip_level) * 0.08
 	var bpm := 1.8 + (0.7 if dj_active else 0.0) + float(sound_level) * 0.15
@@ -711,9 +668,9 @@ func _animate_disco_environment() -> void:
 		dancefloor_material.set_shader_parameter("intensity", clampf(0.34 + hype * 0.62, 0.34, 1.45))
 		dancefloor_material.set_shader_parameter("bpm_speed", bpm)
 
-	if _reactor_rings_material != null:
-		_reactor_rings_material.set_shader_parameter("anim_time", _anim_time)
-		_reactor_rings_material.set_shader_parameter("intensity", clampf(0.36 + hype * 0.30, 0.36, 0.86))
+	if _disco_lights != null:
+		_disco_lights.set_light_count(light_level)
+		_disco_lights.advance(frame_delta)
 
 	if _disco_ball_sprite != null:
 		_disco_ball_sprite.rotation = sin(_anim_time * 1.4) * 0.12
@@ -727,30 +684,9 @@ func _animate_disco_environment() -> void:
 	if _disco_particles != null:
 		_disco_particles.emitting = dj_active or (simulation != null and simulation.state.active_persons() > 0)
 
-	_animate_rgb_floor_lights(layout.venue_grid.pixel_size(), hype, dj_active)
 
-
-func _animate_rgb_floor_lights(pixel_size: Vector2, hype: float, dj_active: bool) -> void:
-	var center := dancefloor_rect.position + dancefloor_rect.size * 0.5
-	var radius := dancefloor_rect.size * 0.5
-	for i in _rgb_floor_lights.size():
-		var entry := _rgb_floor_lights[i]
-		var orb: ColorRect = entry["sprite"]
-		var mat: ShaderMaterial = entry["material"]
-		var phase: float = entry["phase"]
-		var speed := 0.24 + float(i) * 0.075 + (0.08 if dj_active else 0.0)
-		var dir := 1.0 if i % 2 == 0 else -1.0
-		var ang := _anim_time * speed * dir + phase
-		var pos := center + Vector2(cos(ang) * radius.x * 0.52,
-			sin(ang * 1.31 + phase * 0.7) * radius.y * 0.46)
-		pos.x = clampf(pos.x, 34.0, maxf(34.0, pixel_size.x - 34.0))
-		pos.y = clampf(pos.y, 34.0, maxf(34.0, pixel_size.y - 34.0))
-		orb.position = pos - orb.size * 0.5
-		var pulse := 0.86 + 0.14 * sin(_anim_time * (1.3 + hype * 0.7) + phase * 2.1)
-		if mat != null:
-			mat.set_shader_parameter("anim_time", _anim_time)
-			mat.set_shader_parameter("intensity", clampf(0.52 + hype * 0.24 + (0.08 if dj_active else 0.0), 0.52, 0.98))
-			mat.set_shader_parameter("pulse", pulse)
+func get_disco_light_count() -> int:
+	return _disco_lights.light_count() if _disco_lights != null else 0
 
 
 func _animate_furniture_staff() -> void:

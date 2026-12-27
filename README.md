@@ -75,7 +75,7 @@ export/import as JSON.
 `user://` resolves to the Godot user data directory for this project (on Linux
 usually `~/.local/share/godot/app_userdata/Nightclub Tycoon/`).
 
-The config holds 81 live parameters in 10 categories and five editable guest
+The config holds 82 live parameters in 10 categories and five editable guest
 segments. Saving a profile never modifies the default config file. Loading or
 importing validates and clamps every value; invalid values fall back to schema
 defaults with warnings.
@@ -92,10 +92,10 @@ GODOT=godot
 # Developer Mode acceptance suite (21 groups, 1283 checks)
 $GODOT --headless --path . --script res://tests/run_tests.gd
 
-# Game progression suite (13 groups, 239 checks)
+# Game progression suite (14 groups, 274 checks)
 $GODOT --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation and seating geometry suite (293 checks)
+# Animation and lighting suite (345 checks)
 $GODOT --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test

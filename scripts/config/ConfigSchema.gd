@@ -225,6 +225,8 @@ static func _build_parameters() -> Array[Dictionary]:
 		"int", 2, 0, 6, 1, "booths", "instant"))
 	params.append(_p("upgrade_dj_cost", "economy", "DJ booth upgrade cost", "Price of the DJ booth bought from the Upgrades panel. Also enables the DJ system.",
 		"float", 250.0, 0.0, 10000.0, 10.0, "$", "instant"))
+	params.append(_p("disco_lights_level", "economy", "Disco lights level", "Number of roaming disco lights spawned by the Disco Lights upgrade (0-5).",
+		"int", 0, 0, 5, 1, "lights", "instant"))
 
 	# --- Navigation & Layout -----------------------------------------------------
 	params.append(_p("grid_cell_size_px", "navigation", "Navigation grid cell size", "Pixel size of one navigation cell. Applied when the layout is rebuilt.",

@@ -106,6 +106,12 @@ func _on_simulation_reset() -> void:
 	queue_redraw()
 
 
+func get_disco_light_count() -> int:
+	if _world != null and _world.has_method("get_disco_light_count"):
+		return int(_world.call("get_disco_light_count"))
+	return 0
+
+
 func _on_simulation_tick(_sim_time: float) -> void:
 	_sync_world_frame()
 	queue_redraw()

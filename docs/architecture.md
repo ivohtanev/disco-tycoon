@@ -80,7 +80,7 @@ Order inside one tick (`SimulationController._on_tick`):
 
 ## 3. Configuration and live tuning
 
-`ConfigSchema.gd` defines **81 parameters in 10 categories**:
+`ConfigSchema.gd` defines **82 parameters in 10 categories**:
 
 `simulation`, `popularity`, `segments`, `groups`, `stay`, `seating`, `dj`,
 `economy`, `navigation`, `debug`.
@@ -386,8 +386,8 @@ Headless `SceneTree` runners with custom assertions:
 | Suite | File | Current result |
 | --- | --- | --- |
 | Developer Mode acceptance | `tests/run_tests.gd` | 21 groups, 1283 checks |
-| Game progression | `tests/run_game_tests.gd` | 13 groups, 239 checks |
-| Animation / geometry | `tests/animation_tests.gd` | 293 checks |
+| Game progression | `tests/run_game_tests.gd` | 14 groups, 274 checks |
+| Animation / geometry / lights | `tests/animation_tests.gd` | 345 checks |
 | UI smoke | `tests/ui_smoke.gd` | scene, toolbar, editor, profiles |
 | Game smoke | `tests/game_smoke.gd` | scene, bar placement, payments, shop |
 | Balance probe | `tests/balance_probe.gd` | one-hour progression curve |

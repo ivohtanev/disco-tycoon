@@ -3,7 +3,7 @@
 **Project:** Nightclub Tycoon  
 **Engine:** Godot 4.8 stable (`Godot_v4.8-stable_linux.x86_64`)  
 **Status:** Developer Mode sandbox and playable prototype; payment-only economy (no waitresses/orders); every suite passing.  
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-27
 
 ## Milestones
 
@@ -144,6 +144,17 @@
 - New game test suite (13 groups, 279 checks), game smoke test and balance
   probe; all existing Developer Mode tests still pass.
 
+### Milestone 13 — Upgradable disco lights — DONE
+- Replaced the reactor atom orbs with a reusable `DiscoLight` node and
+  `DiscoLightRig`: 1..5 lights roam the entire venue frame, cycle red/green/blue
+  and square/circle/triangle, and loop between 5 s normal and 1.5 s fast
+  effects (3x speed, faster shape/color changes).
+- Added the Lights shop category and 5-level Disco Lights upgrade
+  (`disco_lights_level` config parameter; 82 parameters total).
+- Tests: developer 1283, game 274 (14 groups), animation 345, UI/game smoke
+  pass. This file already exceeds the 100-line guideline from earlier
+  milestones; flagged for manual review.
+
 ## Tests
 
 Environment: Godot 4.8 stable, headless.
@@ -151,13 +162,18 @@ Environment: Godot 4.8 stable, headless.
 ```text
 godot --headless --path . --script res://tests/run_tests.gd
 Running 25 test groups.
-ALL TESTS PASSED  (1504 checks)
+ALL TESTS PASSED  (1283 checks)
 ```
 
 ```text
 godot --headless --path . --script res://tests/run_game_tests.gd
-Running 13 game test groups.
-ALL GAME TESTS PASSED  (279 checks)
+Running 14 game test groups.
+ALL GAME TESTS PASSED  (274 checks)
+```
+
+```text
+godot --headless --path . --script res://tests/animation_tests.gd
+ALL ANIMATION TESTS PASSED  (345 checks)
 ```
 
 ```text

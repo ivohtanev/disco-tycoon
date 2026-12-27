@@ -10,6 +10,7 @@
 		"base_upgrade_cost_multiplier": 1.0,
 		"base_visit_probability_pct": 85.0,
 		"budget_variation_pct": 25.0,
+		"disco_lights_level": 0,
 		"distance_influence_pct": 15.0,
 		"dj_equipment_level": 0,
 		"dj_experience_level": 0,
