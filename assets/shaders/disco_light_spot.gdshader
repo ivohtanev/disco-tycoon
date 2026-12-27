@@ -63,7 +63,7 @@ void fragment() {
 	float edge_fade = 1.0 - smoothstep(0.70, 0.98, length(p));
 
 	float alpha = (body * 0.62 + spill * 0.38 + pool * 0.18) * edge_fade * intensity;
-	alpha = clamp(alpha, 0.0, 0.62);
+	alpha = clamp(alpha, 0.0, 0.85);
 	// Keep the projection true to its RGB colour instead of whitening it.
 	COLOR = vec4(light_color * alpha, alpha);
 }
