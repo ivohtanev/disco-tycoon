@@ -387,7 +387,7 @@ Headless `SceneTree` runners with custom assertions:
 | --- | --- | --- |
 | Developer Mode acceptance | `tests/run_tests.gd` | 21 groups, 1283 checks |
 | Game progression | `tests/run_game_tests.gd` | 14 groups, 274 checks |
-| Animation / geometry / lights | `tests/animation_tests.gd` | 345 checks |
+| Animation / geometry / lights | `tests/animation_tests.gd` | 352 checks |
 | UI smoke | `tests/ui_smoke.gd` | scene, toolbar, editor, profiles |
 | Game smoke | `tests/game_smoke.gd` | scene, bar placement, payments, shop |
 | Balance probe | `tests/balance_probe.gd` | one-hour progression curve |

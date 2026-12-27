@@ -146,12 +146,13 @@
 
 ### Milestone 13 — Upgradable disco lights — DONE
 - Replaced the reactor atom orbs with a reusable `DiscoLight` node and
-  `DiscoLightRig`: 1..5 lights roam the entire venue frame, cycle red/green/blue
-  and square/circle/triangle, and loop between 5 s normal and 1.5 s fast
-  effects (3x speed, faster shape/color changes).
+  `DiscoLightRig`: 1..5 lights roam the entire venue frame, project soft
+  blurred true RGB spotlights (red/green/blue, square/circle/triangle), and
+  loop between 5 s normal and 1.5 s fast effects (3x speed, faster
+  shape/color changes; each fast shape change also turns the light).
 - Added the Lights shop category and 5-level Disco Lights upgrade
   (`disco_lights_level` config parameter; 82 parameters total).
-- Tests: developer 1283, game 274 (14 groups), animation 345, UI/game smoke
+- Tests: developer 1283, game 274 (14 groups), animation 352, UI/game smoke
   pass. This file already exceeds the 100-line guideline from earlier
   milestones; flagged for manual review.
 
@@ -173,7 +174,7 @@ ALL GAME TESTS PASSED  (274 checks)
 
 ```text
 godot --headless --path . --script res://tests/animation_tests.gd
-ALL ANIMATION TESTS PASSED  (345 checks)
+ALL ANIMATION TESTS PASSED  (352 checks)
 ```
 
 ```text

@@ -95,7 +95,7 @@ $GODOT --headless --path . --script res://tests/run_tests.gd
 # Game progression suite (14 groups, 274 checks)
 $GODOT --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation and lighting suite (345 checks)
+# Animation and lighting suite (352 checks)
 $GODOT --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test

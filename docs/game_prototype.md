@@ -100,10 +100,12 @@ grow per level with the catalog growth factor.
 |---|---|---:|---:|
 | Disco Lights | +1 roaming disco light | 5 | $150 |
 
-Lights drift across the whole venue frame, cycle through red, green and blue,
-and switch between square, circle and triangle shapes. The effect loops
-between 5 seconds of normal motion (shape every 1 s, color every 1.5 s) and
-1.5 seconds of fast motion (3x speed, shape every 0.2 s, color every 0.4 s).
+Lights drift across the whole venue frame as soft, dimmed true-RGB spotlight
+projections (red, green or blue) and switch between square, circle and
+triangle shapes. The effect loops between 5 seconds of normal motion (shape
+every 1 s, color every 1.5 s) and 1.5 seconds of fast motion (3x speed, shape
+every 0.2 s, color every 0.4 s); in fast mode every shape change also turns
+the light's movement direction.
 
 ### Promo
 
@@ -177,7 +179,7 @@ godot --headless --path . --script res://tests/run_tests.gd
 # Game progression suite (14 groups, 274 checks)
 godot --headless --path . --script res://tests/run_game_tests.gd
 
-# Animation and lighting suite (345 checks)
+# Animation and lighting suite (352 checks)
 godot --headless --path . --script res://tests/animation_tests.gd
 
 # Developer Mode UI/scene smoke test

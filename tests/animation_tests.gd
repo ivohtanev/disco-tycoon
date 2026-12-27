@@ -346,6 +346,29 @@ func _test_disco_lights() -> void:
 	check(light.color_index != fast_color, "fast color changes pick a different color")
 	light.free()
 
+	var turning_light := DiscoLight.new()
+	turning_light.setup(4242, bounds)
+	turning_light.set_fast_mode(true)
+	var direction_before := turning_light.movement_direction()
+	check_eq(turning_light.direction_changes, 0, "fast mode starts on the current heading")
+	turning_light.advance(0.2)
+	check_eq(turning_light.shape_changes, 1, "fast mode changes shape before turning")
+	check_eq(turning_light.direction_changes, 1, "every fast shape change also turns the light")
+	var direction_after := turning_light.movement_direction()
+	check(direction_before.dot(direction_after) < 0.5,
+		"a fast shape change picks a clearly different direction")
+	turning_light.free()
+
+	var steady_light := DiscoLight.new()
+	steady_light.setup(4243, bounds)
+	var steady_direction := steady_light.movement_direction()
+	steady_light.advance(1.0)
+	check_eq(steady_light.shape_changes, 1, "normal shape still changes after one second")
+	check_eq(steady_light.direction_changes, 0, "normal shape changes keep the movement direction")
+	check(steady_direction.dot(steady_light.movement_direction()) > 0.99,
+		"normal mode keeps moving in the same direction")
+	steady_light.free()
+
 	var rig := DiscoLightRig.new()
 	rig.set_bounds(bounds)
 	for count in range(0, 6):

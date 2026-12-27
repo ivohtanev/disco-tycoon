@@ -1,17 +1,20 @@
 class_name DiscoLight
 extends Node2D
 
-## One reusable roaming disco light. It cycles through three neon colors
-## (red, green, blue) and three geometric shapes (square, circle, triangle)
-## while drifting smoothly across the whole venue frame. The rig flips the
-## light between a normal and a fast effect mode via set_fast_mode().
+## One reusable roaming disco light. It cycles through true red, green and
+## blue spotlight projections in the shapes square, circle and triangle while
+## drifting smoothly across the whole venue frame. The rig flips the light
+## between a normal and a fast effect mode via set_fast_mode().
+
+const LIGHT_SHADER: Shader = preload("res://assets/shaders/disco_light_spot.gdshader")
+const SPOT_SIZE := 190.0
 
 const COLOR_NAMES: Array[String] = ["red", "green", "blue"]
 const SHAPE_NAMES: Array[String] = ["square", "circle", "triangle"]
 const COLORS: Array[Color] = [
-	Color("#ff3b52"),
-	Color("#2ee66b"),
-	Color("#3b9cff"),
+	Color("#e51a1a"),
+	Color("#19b33c"),
+	Color("#1a3fe0"),
 ]
 
 const NORMAL_SHAPE_INTERVAL := 1.0
@@ -27,18 +30,26 @@ var shape_index: int = 0
 var fast_mode: bool = false
 var shape_changes: int = 0
 var color_changes: int = 0
+var direction_changes: int = 0
 
 var _shape_timer: float = 0.0
 var _color_timer: float = 0.0
 var _target: Vector2 = Vector2.ZERO
 var _rng := RandomNumberGenerator.new()
+var _material: ShaderMaterial
+var _spot: ColorRect
 
 
 func _init() -> void:
-	var additive := CanvasItemMaterial.new()
-	additive.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	material = additive
+	_material = ShaderMaterial.new()
+	_material.shader = LIGHT_SHADER
+	_spot = ColorRect.new()
+	_spot.size = Vector2(SPOT_SIZE, SPOT_SIZE)
+	_spot.position = Vector2(-SPOT_SIZE, -SPOT_SIZE) * 0.5
+	_spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spot.color = Color.WHITE
+	_spot.material = _material
+	add_child(_spot)
 
 
 func setup(seed_value: int, roam_bounds: Rect2, start_position: Vector2 = Vector2.INF) -> void:
@@ -55,14 +66,14 @@ func setup(seed_value: int, roam_bounds: Rect2, start_position: Vector2 = Vector
 	_color_timer = 0.0
 	shape_changes = 0
 	color_changes = 0
-	queue_redraw()
+	direction_changes = 0
+	_sync_visual()
 
 
 func set_bounds(roam_bounds: Rect2) -> void:
 	bounds = _sanitize_bounds(roam_bounds)
 	position = _clamp_to_bounds(position)
 	_pick_target()
-	queue_redraw()
 
 
 func set_fast_mode(enabled: bool) -> void:
@@ -90,6 +101,13 @@ func current_speed() -> float:
 	return BASE_SPEED * (FAST_SPEED_MULTIPLIER if fast_mode else 1.0)
 
 
+func movement_direction() -> Vector2:
+	var to_target := _target - position
+	if to_target.length_squared() < 0.0001:
+		return Vector2.ZERO
+	return to_target.normalized()
+
+
 func advance(delta: float) -> void:
 	if delta <= 0.0:
 		return
@@ -113,13 +131,15 @@ func _advance_timers(delta: float) -> void:
 func _select_next_shape() -> void:
 	shape_index = _pick_different_index(shape_index, SHAPE_NAMES.size())
 	shape_changes += 1
-	queue_redraw()
+	if fast_mode:
+		_turn_to_new_direction()
+	_sync_visual()
 
 
 func _select_next_color() -> void:
 	color_index = _pick_different_index(color_index, COLOR_NAMES.size())
 	color_changes += 1
-	queue_redraw()
+	_sync_visual()
 
 
 func _pick_different_index(current: int, count: int) -> int:
@@ -127,6 +147,13 @@ func _pick_different_index(current: int, count: int) -> int:
 		return current
 	var offset := _rng.randi_range(1, count - 1)
 	return (current + offset) % count
+
+
+func _sync_visual() -> void:
+	if _material == null:
+		return
+	_material.set_shader_parameter("light_color", current_color())
+	_material.set_shader_parameter("shape_type", shape_index)
 
 
 func _advance_movement(delta: float) -> void:
@@ -146,6 +173,28 @@ func _advance_movement(delta: float) -> void:
 		else:
 			position += to_target / distance * remaining
 			remaining = 0.0
+
+
+func _turn_to_new_direction() -> void:
+	var previous_direction := movement_direction()
+	var min_span := minf(bounds.size.x, bounds.size.y)
+	var min_distance := min_span * 0.35
+	var chosen := _random_point_in_bounds()
+	var best_alignment := 2.0
+	for _attempt in 16:
+		var candidate := _random_point_in_bounds()
+		if candidate.distance_to(position) < min_distance:
+			continue
+		var candidate_direction := (candidate - position).normalized()
+		var alignment := candidate_direction.dot(previous_direction)
+		if alignment < best_alignment:
+			best_alignment = alignment
+			chosen = candidate
+		if alignment <= -0.25:
+			chosen = candidate
+			break
+	_target = chosen
+	direction_changes += 1
 
 
 func _sanitize_bounds(rect: Rect2) -> Rect2:
@@ -175,31 +224,3 @@ func _pick_target() -> void:
 			break
 		candidate = _random_point_in_bounds()
 	_target = candidate
-
-
-func _draw() -> void:
-	var base := current_color()
-	var bright := base.lightened(0.55)
-	# Soft additive halo reads as a blurred glow under the crisp shape.
-	draw_circle(Vector2.ZERO, 52.0, Color(base.r, base.g, base.b, 0.08))
-	draw_circle(Vector2.ZERO, 38.0, Color(base.r, base.g, base.b, 0.13))
-	draw_circle(Vector2.ZERO, 27.0, Color(base.r, base.g, base.b, 0.22))
-	var fill := Color(base.r, base.g, base.b, 0.78)
-	match shape_index:
-		0:
-			var square := Rect2(-19.0, -19.0, 38.0, 38.0)
-			draw_rect(square, fill, true)
-			draw_rect(square, bright, false, 3.0, true)
-		1:
-			draw_circle(Vector2.ZERO, 21.0, fill)
-			draw_arc(Vector2.ZERO, 21.0, 0.0, TAU, 40, bright, 3.0, true)
-		2:
-			var points := PackedVector2Array([
-				Vector2(0.0, -24.0),
-				Vector2(21.0, 17.0),
-				Vector2(-21.0, 17.0),
-			])
-			draw_colored_polygon(points, fill)
-			draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[0]]),
-				bright, 3.0, true)
-	draw_circle(Vector2.ZERO, 5.0, Color(1.0, 1.0, 1.0, 0.72))
